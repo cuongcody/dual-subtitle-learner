@@ -1,0 +1,103 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+
+// 1. Validate manifest.json
+const manifestPath = path.join(root, 'manifest.json');
+const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+assert.equal(manifest.manifest_version, 3, 'manifest_version must be 3');
+assert.ok(manifest.name && manifest.name.length <= 75, `manifest.name must be <= 75 chars (got ${manifest.name?.length})`);
+assert.ok(
+  manifest.description && manifest.description.length <= 132,
+  `manifest.description must be <= 132 chars (got ${manifest.description?.length})`
+);
+assert.ok(manifest.background?.service_worker, 'background.service_worker is required');
+assert.ok(manifest.action?.default_popup, 'action.default_popup is required');
+
+// 2. Verify all referenced files exist
+const referencedFiles = [
+  manifest.background.service_worker,
+  manifest.action.default_popup,
+  ...Object.values(manifest.icons || {}),
+  ...Object.values(manifest.action?.default_icon || {}),
+  ...(manifest.content_scripts || []).flatMap((cs) => [...(cs.js || []), ...(cs.css || [])])
+];
+
+for (const rel of new Set(referencedFiles)) {
+  const abs = path.join(root, rel);
+  assert.ok(fs.existsSync(abs), `Referenced file missing: ${rel}`);
+}
+
+// 3. Verify PNG icon dimensions match declared sizes
+for (const [sizeStr, rel] of Object.entries(manifest.icons || {})) {
+  const expected = Number(sizeStr);
+  const buf = fs.readFileSync(path.join(root, rel));
+  assert.equal(buf.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', `${rel} is not a valid PNG`);
+  const width = buf.readUInt32BE(16);
+  const height = buf.readUInt32BE(20);
+  assert.equal(width, expected, `${rel} width should be ${expected}, got ${width}`);
+  assert.equal(height, expected, `${rel} height should be ${expected}, got ${height}`);
+}
+
+// 4. Syntax-check all JS files
+const jsFiles = [
+  'shared/constants.js',
+  'shared/text-utils.js',
+  'background/service-worker.js',
+  'content/content.js',
+  'popup/popup.js'
+];
+for (const rel of jsFiles) {
+  execFileSync(process.execPath, ['--check', path.join(root, rel)], { stdio: 'inherit' });
+}
+
+// 5. Verify no inline scripts or inline event handlers in popup HTML
+const popupHtml = fs.readFileSync(path.join(root, 'popup/popup.html'), 'utf8');
+assert.doesNotMatch(popupHtml, /<script(?![^>]*\bsrc=)[^>]*>/i, 'Inline <script> not allowed in MV3');
+assert.doesNotMatch(popupHtml, /\son[a-z]+\s*=/i, 'Inline event handlers not allowed in MV3');
+
+// 6. Unit test shared/text-utils.js
+const textUtils = require(path.join(root, 'shared/text-utils.js'));
+
+assert.equal(textUtils.normalizeSubtitleText('  Hello\n  world!  '), 'Hello world!');
+assert.equal(textUtils.normalizeSubtitleText(''), '');
+
+const tokens = textUtils.tokenizeSubtitle("Don't give up, it's well-known!");
+const words = tokens.filter((t) => t.type === 'word').map((t) => t.normalized);
+assert.deepEqual(words, ["don't", 'give', 'up', "it's", 'well-known']);
+
+assert.equal(textUtils.formatTimestamp(0), '0:00');
+assert.equal(textUtils.formatTimestamp(135), '2:15');
+assert.equal(textUtils.formatTimestamp(3665), '1:01:05');
+
+assert.equal(
+  textUtils.buildYouTubeTimestampUrl('dQw4w9WgXcQ', 92.8),
+  'https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=92s'
+);
+
+const csv = textUtils.vocabularyToCsv([
+  {
+    word: 'resilient',
+    phonetic: '/rɪˈzɪl.jənt/',
+    partOfSpeech: 'adjective',
+    translation: 'kiên cường, bền bỉ',
+    definition: 'Able to recover quickly from difficulties.',
+    contextSentence: 'She stayed resilient, even in tough times.',
+    contextTranslation: 'Cô ấy vẫn kiên cường, ngay cả trong lúc khó khăn.',
+    videoTitle: 'How to Build "Mental" Strength',
+    videoId: 'abc123',
+    timestamp: 75,
+    mastered: false,
+    createdAt: '2026-12-14T00:00:00.000Z'
+  }
+]);
+assert.ok(csv.startsWith('\uFEFFWord,Phonetic,'), 'CSV should start with UTF-8 BOM and headers');
+assert.ok(csv.includes('"kiên cường, bền bỉ"'), 'CSV should quote fields with commas');
+assert.ok(csv.includes('"How to Build ""Mental"" Strength"'), 'CSV should escape quotes');
+
+console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');

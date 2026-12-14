@@ -1,0 +1,126 @@
+# Chrome Web Store Listing — Dual Subtitle Learner for YouTube
+
+> Last Updated: 2026-12-14
+
+## Store Listing
+
+**Extension Name** [REQUIRED]
+Dual Subtitle Learner for YouTube
+
+**Short Description** [REQUIRED]
+Display dual subtitles on YouTube, click any word for contextual meanings and phonetics, and save vocabulary as you watch.
+
+**Detailed Description** [REQUIRED]
+Learn new languages naturally while watching YouTube with real-time bilingual subtitles and one-click contextual vocabulary saving.
+
+Key Features
+Display two subtitle lines simultaneously on YouTube videos (original captions + translated line in Vietnamese, English, Japanese, Korean, Chinese, French, German, Spanish, Thai, Indonesian, or Russian).
+Click any word directly on the subtitle to view its translation, part-of-speech meanings, IPA pronunciation, audio playback, and the current sentence context.
+Automatically pause the video while you inspect a word and resume playback when you close the dictionary card.
+Save new words to your personal vocabulary book along with the video title and exact timestamp link so you can jump back to that moment anytime.
+Automatically underline words you have already saved whenever they appear again in subtitles.
+Search, filter (All, Learning, Mastered), pronounce, and export your entire vocabulary list to CSV for Excel, Google Sheets, or Anki.
+Toggle dual subtitles on or off directly from the YouTube player bar with the built-in DS button, working in standard, theater, and fullscreen modes.
+
+How to Use
+1. Open any YouTube video and turn on captions using YouTube's CC button.
+2. Dual subtitles appear automatically below the video.
+3. Click any word on the original subtitle line to see its meaning in context and save it to your vocabulary list.
+4. Click the extension icon in your toolbar to change target language, adjust subtitle font size, or manage and export your saved words.
+
+Privacy
+No account, no API key, and no tracking required. Your settings and saved vocabulary stay stored locally on your device. Only the active subtitle line or clicked word is sent to translation and dictionary services to display meanings.
+
+Disclaimer: Dual Subtitle Learner for YouTube is an independent tool and is not affiliated with, endorsed by, or sponsored by YouTube or Google.
+
+**Category** [REQUIRED]
+Productivity
+
+**Single Purpose** [REQUIRED]
+Displays bilingual subtitles on YouTube videos and lets users look up and save vocabulary words from captions.
+
+**Primary Language** [REQUIRED]
+English
+
+## Graphics & Assets
+
+| Asset | Dimensions | Status | Filename |
+|-------|-----------|--------|----------|
+| Store Icon [REQUIRED] | 128×128 PNG | ✅ Ready | `icons/icon-128.png` |
+| Screenshot 1 [REQUIRED] | 1280×800 | ⬜ Not created | `store-assets/screenshot-1-dual-sub.png` |
+| Screenshot 2 [RECOMMENDED] | 1280×800 | ⬜ Not created | `store-assets/screenshot-2-word-lookup.png` |
+| Screenshot 3 [RECOMMENDED] | 1280×800 | ⬜ Not created | `store-assets/screenshot-3-vocab-popup.png` |
+| Small Promo Tile [RECOMMENDED] | 440×280 | ⬜ Not created | `store-assets/promo-small-440x280.png` |
+
+### Screenshot Notes
+- **Screenshot 1 (`1280×800`)**: YouTube video playing with English captions on top and Vietnamese translated captions directly underneath, highlighting the `DS` toggle button in the player bar.
+- **Screenshot 2 (`1280×800`)**: Video paused after clicking a word on the subtitle, showing the contextual dictionary card with IPA phonetic, audio button, meanings, sentence context, and `+ Save to Vocabulary` button.
+- **Screenshot 3 (`1280×800`)**: Extension popup open on the `Vocabulary` tab showing saved words, search bar, `All / Learning / Mastered` filters, YouTube timestamp links, and `Export CSV` button.
+
+## Permissions Justification
+
+| Permission | Type | Justification |
+|------------|------|---------------|
+| `storage` | permissions | Stores the user's subtitle preferences (target language, source language, font size, auto-pause toggle) and personal saved vocabulary book locally on the device. |
+| `https://translate.googleapis.com/*` | host_permissions | Translates active YouTube subtitle lines and clicked words into the user's chosen target language. |
+| `https://api.dictionaryapi.dev/*` | host_permissions | Retrieves English IPA phonetics, audio pronunciation links, and dictionary definitions when the user clicks an English word in subtitles. |
+| `https://www.youtube.com/*`, `https://m.youtube.com/*` | content_scripts | Reads active YouTube caption text on desktop and mobile video players, renders the dual-subtitle overlay and clickable word lookup card, and adds a quick toggle button to the player controls. |
+
+## Privacy & Data Use
+
+### Data Collection
+
+**Does the extension collect user data?** Yes (only ephemeral website caption text/words transmitted to translation and dictionary endpoints when active; nothing is stored on developer servers).
+
+| Data Type | Collected? | Transmitted Off-Device? | Purpose | Shared with Third Parties? |
+|-----------|-----------|------------------------|---------|---------------------------|
+| Personally identifiable info | No | No | — | No |
+| Health info | No | No | — | No |
+| Financial info | No | No | — | No |
+| Authentication info | No | No | — | No |
+| Personal communications | No | No | — | No |
+| Location | No | No | — | No |
+| Web history | No | No | — | No |
+| User activity | No | No | — | No |
+| Website content | Yes (active caption text & clicked words only) | Yes (to `translate.googleapis.com` and `api.dictionaryapi.dev`) | Real-time subtitle translation and dictionary lookup | Only to the translation and dictionary APIs to fulfill user-requested lookups |
+
+### Data Use Certification
+- [x] Data is NOT sold to third parties
+- [x] Data is NOT used for purposes unrelated to the extension's core functionality
+- [x] Data is NOT used for creditworthiness or lending purposes
+
+## Privacy Policy
+
+**Privacy Policy URL** [REQUIRED]
+`https://<your-domain-or-github-pages-url>/privacy` *(Host `PRIVACY.md` on GitHub Pages or your website before submitting — must return HTTP 200)*
+
+## Distribution
+
+**Visibility**: Public
+**Regions**: All regions
+
+## Developer Info
+
+**Publisher Name** [REQUIRED]
+`<Your Chrome Web Store Developer Name>`
+
+**Contact Email** [REQUIRED]
+`<your-email@example.com>`
+
+**Support URL / Email** [RECOMMENDED]
+`<https://github.com/cuongcody/dual-subtitle-learner/issues>`
+
+**Homepage URL** [RECOMMENDED]
+`<https://github.com/cuongcody/dual-subtitle-learner>`
+
+## Version History
+
+| Version | Date | Changes | Status |
+|---------|------|---------|--------|
+| 1.0.0 | 2026-12-14 | Initial release: YouTube dual subtitles, click-to-lookup dictionary with context, auto-pause/resume, local vocabulary book with timestamp links and CSV export. | Draft |
+
+## Review Notes
+
+### Known Issues / Limitations
+- Dual subtitles require the user to enable YouTube's built-in captions (CC) on videos that provide manual or auto-generated subtitles.
+- Pronunciation falls back to browser speech synthesis when a dictionary audio clip is unavailable.

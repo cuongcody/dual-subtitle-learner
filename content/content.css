@@ -1,0 +1,53 @@
+/* Keep YouTube's native caption nodes in the DOM for MutationObserver,
+   but hide them visually while our Dual Subtitle overlay is active. */
+.html5-video-player.dsl-hide-native .ytp-caption-window-container {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
+
+/* Host container mounted inside .html5-video-player so it works in fullscreen */
+#dsl-overlay-host {
+  position: absolute;
+  inset: 0;
+  z-index: 65;
+  pointer-events: none;
+  overflow: visible;
+}
+
+/* Quick toggle button inside YouTube's .ytp-right-controls */
+.ytp-button.dsl-player-btn {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  height: 100%;
+  position: relative;
+  vertical-align: top;
+  opacity: 0.9;
+  transition: opacity 0.15s ease;
+}
+
+.ytp-button.dsl-player-btn:hover {
+  opacity: 1;
+}
+
+.dsl-player-btn-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.1;
+  border: 1.5px solid rgba(255, 255, 255, 0.75);
+  color: #ffffff;
+  background: transparent;
+}
+
+.ytp-button.dsl-player-btn.is-active .dsl-player-btn-badge {
+  border-color: #fde047;
+  color: #111827;
+  background: #fde047;
+}

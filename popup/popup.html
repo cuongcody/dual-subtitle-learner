@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Dual Subtitle Learner</title>
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header class="header">
+    <div class="brand">
+      <img src="../icons/icon-48.png" alt="" width="28" height="28" class="brand-icon" />
+      <div>
+        <h1 class="brand-title">Dual Subtitle</h1>
+        <p class="brand-sub">YouTube Bilingual &amp; Vocab</p>
+      </div>
+    </div>
+    <label class="switch" title="Toggle dual subtitles">
+      <input type="checkbox" id="toggle-enabled" />
+      <span class="slider"></span>
+    </label>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Sections">
+    <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="settings">
+      Settings
+    </button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="vocab">
+      Vocabulary <span id="vocab-count" class="badge">0</span>
+    </button>
+  </nav>
+
+  <main class="content">
+    <!-- Settings Tab -->
+    <section id="panel-settings" class="panel" role="tabpanel">
+      <div class="field">
+        <label for="target-lang">Target language (2nd subtitle)</label>
+        <select id="target-lang"></select>
+      </div>
+
+      <div class="field">
+        <label for="source-lang">Source subtitle language</label>
+        <select id="source-lang"></select>
+      </div>
+
+      <div class="field">
+        <label for="font-size">Subtitle font size</label>
+        <select id="font-size">
+          <option value="small">Small</option>
+          <option value="medium">Medium</option>
+          <option value="large">Large</option>
+        </select>
+      </div>
+
+      <div class="toggle-list">
+        <label class="toggle-row">
+          <span>Show translated subtitle line</span>
+          <input type="checkbox" id="toggle-show-translation" />
+        </label>
+        <label class="toggle-row">
+          <span>Auto-pause video on word lookup</span>
+          <input type="checkbox" id="toggle-autopause" />
+        </label>
+        <label class="toggle-row">
+          <span>Hide YouTube native captions</span>
+          <input type="checkbox" id="toggle-hide-native" />
+        </label>
+      </div>
+
+      <div class="guide-card">
+        <h2>Quick Start</h2>
+        <ol>
+          <li>Open any YouTube video and turn on captions (<strong>CC</strong>).</li>
+          <li>Dual subtitles will appear automatically on the player.</li>
+          <li>Click any word to inspect its meaning in context and save it.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Vocabulary Tab -->
+    <section id="panel-vocab" class="panel" role="tabpanel" hidden>
+      <div class="vocab-toolbar">
+        <input
+          type="search"
+          id="vocab-search"
+          placeholder="Search words, meanings, sentences…"
+          aria-label="Search vocabulary"
+        />
+        <button type="button" id="btn-export-csv" class="btn-secondary" title="Export vocabulary to CSV">
+          Export CSV
+        </button>
+      </div>
+
+      <div class="filter-pills" role="group" aria-label="Filter vocabulary">
+        <button type="button" class="pill is-active" data-filter="all">All</button>
+        <button type="button" class="pill" data-filter="learning">Learning</button>
+        <button type="button" class="pill" data-filter="mastered">Mastered</button>
+      </div>
+
+      <div id="vocab-list" class="vocab-list"></div>
+      <div id="vocab-empty" class="empty-state" hidden>
+        <p class="empty-title">No saved words yet</p>
+        <p class="empty-desc">
+          While watching YouTube, click any word in the subtitles to look it up and save it here.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script src="../shared/constants.js"></script>
+  <script src="../shared/text-utils.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>
