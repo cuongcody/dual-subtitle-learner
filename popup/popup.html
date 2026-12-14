@@ -45,6 +45,41 @@
       </div>
 
       <div class="field">
+        <label for="translation-provider">Translation engine (Context-aware)</label>
+        <select id="translation-provider"></select>
+      </div>
+
+      <div id="ai-config-gemini" class="ai-config-card" hidden>
+        <div class="field">
+          <label for="gemini-model">Gemini model</label>
+          <select id="gemini-model"></select>
+        </div>
+        <div class="field">
+          <label for="gemini-api-key">Gemini API Key (Google AI Studio)</label>
+          <div class="key-row">
+            <input type="password" id="gemini-api-key" placeholder="AIza..." autocomplete="off" />
+            <button type="button" id="btn-test-gemini" class="btn-secondary">Test</button>
+          </div>
+        </div>
+        <p id="gemini-test-status" class="test-status" hidden></p>
+      </div>
+
+      <div id="ai-config-claude" class="ai-config-card" hidden>
+        <div class="field">
+          <label for="claude-model">Claude model</label>
+          <select id="claude-model"></select>
+        </div>
+        <div class="field">
+          <label for="claude-api-key">Claude API Key (Anthropic Console)</label>
+          <div class="key-row">
+            <input type="password" id="claude-api-key" placeholder="sk-ant-..." autocomplete="off" />
+            <button type="button" id="btn-test-claude" class="btn-secondary">Test</button>
+          </div>
+        </div>
+        <p id="claude-test-status" class="test-status" hidden></p>
+      </div>
+
+      <div class="field">
         <label for="font-size">Subtitle font size</label>
         <select id="font-size">
           <option value="small">Small</option>

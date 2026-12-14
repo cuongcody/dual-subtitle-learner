@@ -26,6 +26,7 @@
     playerClassObserver: null,
     currentSourceText: '',
     currentTranslatedText: '',
+    recentLines: [], // rolling buffer of previous finalized subtitle lines
     lastRenderedSourceText: '',
     lastSavedWordsVersion: 0,
     savedWordsVersion: 0,
@@ -308,6 +309,35 @@
       font-weight: 600;
       color: #fde047;
       margin-bottom: 8px;
+    }
+
+    .dsl-ai-box {
+      background: rgba(99, 102, 241, 0.16);
+      border: 1px solid rgba(129, 140, 248, 0.35);
+      border-radius: 8px;
+      padding: 8px 10px;
+      margin-bottom: 10px;
+      font-size: 12.5px;
+      color: #e0e7ff;
+    }
+
+    .dsl-ai-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      padding: 1px 6px;
+      border-radius: 4px;
+      background: #4f46e5;
+      color: #ffffff;
+      margin-bottom: 4px;
+    }
+
+    .dsl-ai-phrase {
+      font-weight: 700;
+      color: #fde68a;
+      margin-bottom: 2px;
     }
 
     .dsl-pop-dict {
@@ -672,7 +702,24 @@
   }
 
   function getCacheKey(text) {
-    return `${state.settings.sourceLang}|${state.settings.targetLang}|${text}`;
+    const provider = state.settings.translationProvider || 'free';
+    return `${provider}|${state.settings.sourceLang}|${state.settings.targetLang}|${text}`;
+  }
+
+  function pushRecentLine(line) {
+    const clean = String(line || '').trim();
+    if (!clean || clean.length < 4) return;
+    const prev = state.recentLines[state.recentLines.length - 1];
+    if (prev === clean) return;
+    // If the new line extends the previous streaming ASR line, replace it instead of duplicating
+    if (prev && clean.startsWith(prev)) {
+      state.recentLines[state.recentLines.length - 1] = clean;
+      return;
+    }
+    state.recentLines.push(clean);
+    if (state.recentLines.length > 4) {
+      state.recentLines.shift();
+    }
   }
 
   function setCache(key, value) {
@@ -694,10 +741,13 @@
     }
 
     const seq = ++state.translateSeq;
+    const previousLines = state.recentLines.filter((l) => l !== text).slice(-3);
     const response = await sendMessage(MESSAGE_TYPES.TRANSLATE_TEXT, {
       text,
       sourceLang: state.settings.sourceLang,
-      targetLang: state.settings.targetLang
+      targetLang: state.settings.targetLang,
+      previousLines,
+      videoTitle: getCurrentVideoTitle()
     });
 
     if (seq !== state.translateSeq) return;
@@ -750,6 +800,11 @@
   function handleCaptionMutation() {
     const nextText = extractCaptionText();
     if (nextText === state.currentSourceText) return;
+
+    const prevText = state.currentSourceText;
+    if (prevText && (!nextText || !nextText.startsWith(prevText))) {
+      pushRecentLine(prevText);
+    }
 
     state.currentSourceText = nextText;
 
@@ -876,7 +931,9 @@
       sourceLang: state.settings.sourceLang,
       targetLang: state.settings.targetLang,
       contextSentence,
-      contextTranslation
+      contextTranslation,
+      previousLines: state.recentLines.slice(-3),
+      videoTitle: getCurrentVideoTitle()
     });
 
     if (seq !== state.lookupSeq || !state.popoverOpen) return;
@@ -946,6 +1003,32 @@
       meaningEl.className = 'dsl-pop-meaning';
       meaningEl.textContent = info.translation;
       state.popoverEl.appendChild(meaningEl);
+    }
+
+    // AI contextual nuance (Gemini / Claude)
+    if (info.aiContext && (info.aiContext.phrase || info.aiContext.nuance)) {
+      const aiBox = document.createElement('div');
+      aiBox.className = 'dsl-ai-box';
+
+      const badge = document.createElement('div');
+      badge.className = 'dsl-ai-badge';
+      badge.textContent =
+        info.aiContext.provider === 'claude' ? 'Claude Context' : 'Gemini Context';
+      aiBox.appendChild(badge);
+
+      if (info.aiContext.phrase) {
+        const phraseEl = document.createElement('div');
+        phraseEl.className = 'dsl-ai-phrase';
+        phraseEl.textContent = info.aiContext.phrase;
+        aiBox.appendChild(phraseEl);
+      }
+
+      if (info.aiContext.nuance) {
+        const nuanceEl = document.createElement('div');
+        nuanceEl.textContent = info.aiContext.nuance;
+        aiBox.appendChild(nuanceEl);
+      }
+      state.popoverEl.appendChild(aiBox);
     }
 
     // Dictionary entries by part of speech
@@ -1184,6 +1267,7 @@
     if (changes[STORAGE_KEYS.SETTINGS]?.newValue) {
       const prevTarget = state.settings.targetLang;
       const prevSource = state.settings.sourceLang;
+      const prevProvider = state.settings.translationProvider;
       state.settings = {
         ...DEFAULT_SETTINGS,
         ...changes[STORAGE_KEYS.SETTINGS].newValue
@@ -1192,7 +1276,9 @@
       updateNativeCaptionVisibility();
 
       if (
-        (prevTarget !== state.settings.targetLang || prevSource !== state.settings.sourceLang) &&
+        (prevTarget !== state.settings.targetLang ||
+          prevSource !== state.settings.sourceLang ||
+          prevProvider !== state.settings.translationProvider) &&
         state.currentSourceText
       ) {
         state.currentTranslatedText = '';
@@ -1218,6 +1304,7 @@
     closeWordPopover();
     state.currentSourceText = '';
     state.currentTranslatedText = '';
+    state.recentLines = [];
     setTimeout(findAndAttachPlayer, 300);
   });
 

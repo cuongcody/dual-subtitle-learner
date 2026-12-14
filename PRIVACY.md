@@ -21,11 +21,13 @@ All user preferences and saved vocabulary are stored strictly locally in your br
 
 ## Third-Party Services
 
-To provide free, instant translations and dictionary definitions without requiring an API key, the Extension sends only the active subtitle line or clicked word to:
-- **Google Translate** (`https://translate.googleapis.com`) — for translating subtitles and words. See Google's Privacy Policy: https://policies.google.com/privacy
+To provide instant translations and dictionary definitions, the Extension sends only the active subtitle line, recent subtitle context lines, video title, or clicked word to:
+- **Google Translate** (`https://translate.googleapis.com`) — default free subtitle and word translation. See Google's Privacy Policy: https://policies.google.com/privacy
 - **Free Dictionary API** (`https://api.dictionaryapi.dev`) — for English IPA phonetics, audio pronunciation URLs, and definitions.
+- **Google Gemini API** (`https://generativelanguage.googleapis.com`) — *optional, only if you select Gemini AI and enter your own API key in Settings*.
+- **Anthropic Claude API** (`https://api.anthropic.com`) — *optional, only if you select Claude AI and enter your own API key in Settings*.
 
-No personal identifiers, browsing history, cookies, or account credentials are attached by the Extension to these requests.
+Your optional API keys are stored strictly locally in `chrome.storage.local` and are only sent directly to the respective AI provider when you choose that provider. No personal identifiers, browsing history, cookies, or account credentials are collected by the Extension developer.
 
 ## Data Sharing
 

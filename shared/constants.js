@@ -6,8 +6,30 @@
     fontSize: 'medium', // 'small' | 'medium' | 'large'
     autoPauseOnLookup: true,
     hideNativeCaptions: true,
-    showTranslation: true
+    showTranslation: true,
+    translationProvider: 'free', // 'free' | 'gemini' | 'claude'
+    geminiApiKey: '',
+    geminiModel: 'gemini-2.5-flash',
+    claudeApiKey: '',
+    claudeModel: 'claude-haiku-4-5'
   };
+
+  const TRANSLATION_PROVIDERS = [
+    { code: 'free', label: 'Free (Context-Aware Google Translate)' },
+    { code: 'gemini', label: 'Gemini AI (Google API Key)' },
+    { code: 'claude', label: 'Claude AI (Anthropic API Key)' }
+  ];
+
+  const GEMINI_MODELS = [
+    { code: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Fast, Recommended)' },
+    { code: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Ultra-fast)' },
+    { code: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Highest Quality)' }
+  ];
+
+  const CLAUDE_MODELS = [
+    { code: 'claude-haiku-4-5', label: 'Claude Haiku 4.5 (Fast, Recommended)' },
+    { code: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5 (Highest Quality)' }
+  ];
 
   const TARGET_LANGUAGES = [
     { code: 'vi', label: 'Vietnamese' },
@@ -46,11 +68,15 @@
     SAVE_WORD: 'DSL_SAVE_WORD',
     REMOVE_WORD: 'DSL_REMOVE_WORD',
     GET_VOCABULARY: 'DSL_GET_VOCABULARY',
-    SETTINGS_UPDATED: 'DSL_SETTINGS_UPDATED'
+    SETTINGS_UPDATED: 'DSL_SETTINGS_UPDATED',
+    TEST_PROVIDER: 'DSL_TEST_PROVIDER'
   };
 
   const api = {
     DEFAULT_SETTINGS,
+    TRANSLATION_PROVIDERS,
+    GEMINI_MODELS,
+    CLAUDE_MODELS,
     TARGET_LANGUAGES,
     SOURCE_LANGUAGES,
     STORAGE_KEYS,

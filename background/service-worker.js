@@ -5,7 +5,27 @@ const DEFAULT_SETTINGS = {
   fontSize: 'medium',
   autoPauseOnLookup: true,
   hideNativeCaptions: true,
-  showTranslation: true
+  showTranslation: true,
+  translationProvider: 'free',
+  geminiApiKey: '',
+  geminiModel: 'gemini-2.5-flash',
+  claudeApiKey: '',
+  claudeModel: 'claude-haiku-4-5'
+};
+
+const LANGUAGE_NAMES = {
+  vi: 'Vietnamese',
+  en: 'English',
+  ja: 'Japanese',
+  ko: 'Korean',
+  'zh-CN': 'Chinese (Simplified)',
+  'zh-TW': 'Chinese (Traditional)',
+  fr: 'French',
+  de: 'German',
+  es: 'Spanish',
+  th: 'Thai',
+  id: 'Indonesian',
+  ru: 'Russian'
 };
 
 const STORAGE_KEYS = {
@@ -19,7 +39,8 @@ const MESSAGE_TYPES = {
   SAVE_WORD: 'DSL_SAVE_WORD',
   REMOVE_WORD: 'DSL_REMOVE_WORD',
   GET_VOCABULARY: 'DSL_GET_VOCABULARY',
-  SETTINGS_UPDATED: 'DSL_SETTINGS_UPDATED'
+  SETTINGS_UPDATED: 'DSL_SETTINGS_UPDATED',
+  TEST_PROVIDER: 'DSL_TEST_PROVIDER'
 };
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -43,10 +64,33 @@ chrome.runtime.onInstalled.addListener(async () => {
   }
 });
 
+async function getSettings() {
+  const data = await chrome.storage.local.get(STORAGE_KEYS.SETTINGS);
+  return { ...DEFAULT_SETTINGS, ...(data[STORAGE_KEYS.SETTINGS] || {}) };
+}
+
+function getLangName(code) {
+  return LANGUAGE_NAMES[code] || code || 'Vietnamese';
+}
+
+function extractJsonObject(rawText) {
+  const text = String(rawText || '').trim();
+  const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenced ? fenced[1].trim() : text;
+  const start = candidate.indexOf('{');
+  const end = candidate.lastIndexOf('}');
+  if (start === -1 || end === -1 || end <= start) return null;
+  try {
+    return JSON.parse(candidate.slice(start, end + 1));
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Translate text using the free Google Translate endpoint (no API key required).
+ * Raw free Google Translate call.
  */
-async function translateText(text, sourceLang = 'auto', targetLang = 'vi') {
+async function translateGoogleRaw(text, sourceLang = 'auto', targetLang = 'vi') {
   const cleanText = String(text || '').trim();
   if (!cleanText) {
     return { translatedText: '', detectedLang: sourceLang };
@@ -61,7 +105,7 @@ async function translateText(text, sourceLang = 'auto', targetLang = 'vi') {
 
   const response = await fetch(url.toString());
   if (!response.ok) {
-    throw new Error(`Translation HTTP ${response.status}`);
+    throw new Error(`Google Translate HTTP ${response.status}`);
   }
 
   const data = await response.json();
@@ -74,6 +118,239 @@ async function translateText(text, sourceLang = 'auto', targetLang = 'vi') {
   const detectedLang = typeof data?.[2] === 'string' ? data[2] : sourceLang;
 
   return { translatedText, detectedLang };
+}
+
+/**
+ * Free context-aware translation: sends previous line + current line together so
+ * pronouns and fragmented clauses translate more coherently, then extracts current line.
+ */
+async function translateFreeWithContext(text, sourceLang, targetLang, previousLines = []) {
+  const cleanText = String(text || '').trim();
+  if (!cleanText) return { translatedText: '', detectedLang: sourceLang, provider: 'free' };
+
+  const lastLine = Array.isArray(previousLines) && previousLines.length > 0
+    ? String(previousLines[previousLines.length - 1] || '').trim()
+    : '';
+
+  if (lastLine && lastLine !== cleanText && lastLine.length + cleanText.length < 360) {
+    try {
+      const combined = `${lastLine}\n${cleanText}`;
+      const res = await translateGoogleRaw(combined, sourceLang, targetLang);
+      const lines = res.translatedText.split('\n').map((l) => l.trim()).filter(Boolean);
+      if (lines.length === 2 && lines[1]) {
+        return { translatedText: lines[1], detectedLang: res.detectedLang, provider: 'free' };
+      }
+    } catch {
+      // Fall through to single-line translate
+    }
+  }
+
+  const res = await translateGoogleRaw(cleanText, sourceLang, targetLang);
+  return { ...res, provider: 'free' };
+}
+
+function buildSubtitlePrompt({ text, targetLang, previousLines = [], videoTitle = '' }) {
+  const targetName = getLangName(targetLang);
+  const contextLines = Array.isArray(previousLines)
+    ? previousLines.slice(-3).filter(Boolean)
+    : [];
+
+  let prompt = `You are a professional subtitle translator. Translate ONLY the CURRENT SUBTITLE line into natural, idiomatic ${targetName} that fits the video context and speaker tone.\n`;
+  prompt += `Rules:\n- Output ONLY the translated ${targetName} line, with no quotes, labels, or explanations.\n- Keep it concise and easy to read as a subtitle.\n`;
+  if (videoTitle) {
+    prompt += `\nVideo title: ${videoTitle}\n`;
+  }
+  if (contextLines.length > 0) {
+    prompt += `\nPrevious subtitle lines (for context only, do NOT translate these):\n${contextLines.map((l) => `- ${l}`).join('\n')}\n`;
+  }
+  prompt += `\nCURRENT SUBTITLE:\n${text}`;
+  return prompt;
+}
+
+/**
+ * Translate subtitle using Google Gemini API.
+ */
+async function translateWithGemini({ text, targetLang, previousLines, videoTitle, apiKey, model }) {
+  const chosenModel = model || 'gemini-2.5-flash';
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const prompt = buildSubtitlePrompt({ text, targetLang, previousLines, videoTitle });
+
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 200
+      }
+    })
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(`Gemini HTTP ${response.status}: ${errText.slice(0, 160)}`);
+  }
+
+  const data = await response.json();
+  const out = data?.candidates?.[0]?.content?.parts
+    ?.map((p) => p.text || '')
+    .join('')
+    .trim();
+  if (!out) throw new Error('Gemini returned empty response');
+
+  return { translatedText: out.replace(/^["'“]|["'”]$/g, '').trim(), detectedLang: 'auto', provider: 'gemini' };
+}
+
+/**
+ * Translate subtitle using Anthropic Claude API.
+ */
+async function translateWithClaude({ text, targetLang, previousLines, videoTitle, apiKey, model }) {
+  const chosenModel = model || 'claude-haiku-4-5';
+  const prompt = buildSubtitlePrompt({ text, targetLang, previousLines, videoTitle });
+
+  const response = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+      'anthropic-dangerous-direct-browser-access': 'true'
+    },
+    body: JSON.stringify({
+      model: chosenModel,
+      max_tokens: 200,
+      temperature: 0.2,
+      messages: [{ role: 'user', content: prompt }]
+    })
+  });
+
+  if (!response.ok) {
+    const errText = await response.text().catch(() => '');
+    throw new Error(`Claude HTTP ${response.status}: ${errText.slice(0, 160)}`);
+  }
+
+  const data = await response.json();
+  const out = Array.isArray(data?.content)
+    ? data.content.filter((b) => b.type === 'text').map((b) => b.text).join('').trim()
+    : '';
+  if (!out) throw new Error('Claude returned empty response');
+
+  return { translatedText: out.replace(/^["'“]|["'”]$/g, '').trim(), detectedLang: 'auto', provider: 'claude' };
+}
+
+/**
+ * Unified subtitle translation dispatcher with graceful fallback to Free Context mode.
+ */
+async function translateSubtitle(payload) {
+  const settings = await getSettings();
+  const text = String(payload?.text || '').trim();
+  if (!text) return { translatedText: '', detectedLang: payload?.sourceLang || 'auto', provider: 'free' };
+
+  const sourceLang = payload?.sourceLang || settings.sourceLang || 'auto';
+  const targetLang = payload?.targetLang || settings.targetLang || 'vi';
+  const previousLines = Array.isArray(payload?.previousLines) ? payload.previousLines : [];
+  const videoTitle = String(payload?.videoTitle || '').trim();
+  const provider = settings.translationProvider || 'free';
+
+  if (provider === 'gemini' && settings.geminiApiKey?.trim()) {
+    try {
+      return await translateWithGemini({
+        text,
+        targetLang,
+        previousLines,
+        videoTitle,
+        apiKey: settings.geminiApiKey.trim(),
+        model: settings.geminiModel
+      });
+    } catch (err) {
+      console.warn('[DSL] Gemini failed, falling back to free:', err?.message);
+    }
+  } else if (provider === 'claude' && settings.claudeApiKey?.trim()) {
+    try {
+      return await translateWithClaude({
+        text,
+        targetLang,
+        previousLines,
+        videoTitle,
+        apiKey: settings.claudeApiKey.trim(),
+        model: settings.claudeModel
+      });
+    } catch (err) {
+      console.warn('[DSL] Claude failed, falling back to free:', err?.message);
+    }
+  }
+
+  return await translateFreeWithContext(text, sourceLang, targetLang, previousLines);
+}
+
+/**
+ * Ask Gemini or Claude to explain a clicked word/idiom in its exact sentence context.
+ */
+async function fetchAiWordContext({ word, contextSentence, previousLines = [], videoTitle = '', targetLang, settings }) {
+  const provider = settings.translationProvider || 'free';
+  if (provider === 'free' || !contextSentence) return null;
+
+  const targetName = getLangName(targetLang);
+  const prompt = [
+    `Explain the word "${word}" as it is used in the following YouTube subtitle sentence.`,
+    videoTitle ? `Video title: ${videoTitle}` : '',
+    previousLines.length ? `Previous context: ${previousLines.slice(-2).join(' | ')}` : '',
+    `Sentence: "${contextSentence}"`,
+    `Return ONLY valid JSON with these exact keys:`,
+    `{"contextualMeaning": "concise meaning in ${targetName} specifically in this sentence", "phrase": "matching phrasal verb or idiom if any, otherwise empty string", "nuance": "1 short sentence in ${targetName} explaining usage or nuance in this context"}`
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  try {
+    if (provider === 'gemini' && settings.geminiApiKey?.trim()) {
+      const model = settings.geminiModel || 'gemini-2.5-flash';
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.geminiApiKey.trim())}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 250 }
+        })
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const raw = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+      const parsed = extractJsonObject(raw);
+      return parsed ? { ...parsed, provider: 'gemini' } : null;
+    }
+
+    if (provider === 'claude' && settings.claudeApiKey?.trim()) {
+      const model = settings.claudeModel || 'claude-haiku-4-5';
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': settings.claudeApiKey.trim(),
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 250,
+          temperature: 0.2,
+          messages: [{ role: 'user', content: prompt }]
+        })
+      });
+      if (!res.ok) return null;
+      const data = await res.json();
+      const raw = Array.isArray(data?.content)
+        ? data.content.filter((b) => b.type === 'text').map((b) => b.text).join('')
+        : '';
+      const parsed = extractJsonObject(raw);
+      return parsed ? { ...parsed, provider: 'claude' } : null;
+    }
+  } catch (err) {
+    console.warn('[DSL] AI word context failed:', err?.message);
+  }
+  return null;
 }
 
 /**
@@ -170,26 +447,47 @@ async function fetchEnglishDictionary(word) {
 }
 
 /**
- * Look up a clicked word with translation, dictionary info, and sentence context.
+ * Look up a clicked word with dictionary info + optional AI contextual explanation.
  */
-async function lookupWord({ word, sourceLang = 'auto', targetLang = 'vi', contextSentence = '', contextTranslation = '' }) {
+async function lookupWord({
+  word,
+  sourceLang = 'auto',
+  targetLang = 'vi',
+  contextSentence = '',
+  contextTranslation = '',
+  previousLines = [],
+  videoTitle = ''
+}) {
   const cleanWord = String(word || '').trim();
   if (!cleanWord) {
     throw new Error('Empty word');
   }
 
+  const settings = await getSettings();
   const shouldQueryEnglishDict = sourceLang === 'auto' || sourceLang === 'en';
-  const [translateResult, englishDict, sentenceResult] = await Promise.all([
+  const [translateResult, englishDict, aiContext, sentenceResult] = await Promise.all([
     fetchWordTranslation(cleanWord, sourceLang, targetLang),
     shouldQueryEnglishDict ? fetchEnglishDictionary(cleanWord) : Promise.resolve(null),
+    fetchAiWordContext({
+      word: cleanWord,
+      contextSentence,
+      previousLines,
+      videoTitle,
+      targetLang,
+      settings
+    }),
     contextSentence && !contextTranslation
-      ? translateText(contextSentence, sourceLang, targetLang).catch(() => ({ translatedText: '' }))
+      ? translateFreeWithContext(contextSentence, sourceLang, targetLang, previousLines).catch(() => ({
+          translatedText: ''
+        }))
       : Promise.resolve({ translatedText: contextTranslation })
   ]);
 
   return {
     word: cleanWord,
-    translation: translateResult.primaryTranslation,
+    translation: aiContext?.contextualMeaning || translateResult.primaryTranslation,
+    dictionaryTranslation: translateResult.primaryTranslation,
+    aiContext: aiContext || null,
     detectedLang: translateResult.detectedLang,
     dictEntries: translateResult.dictEntries,
     phonetic: englishDict?.phonetic || '',
@@ -198,6 +496,43 @@ async function lookupWord({ word, sourceLang = 'auto', targetLang = 'vi', contex
     contextSentence,
     contextTranslation: sentenceResult.translatedText || contextTranslation || ''
   };
+}
+
+/**
+ * Test user-supplied Gemini or Claude API key from Popup settings.
+ */
+async function testProvider({ provider, apiKey, model, targetLang = 'vi' }) {
+  const key = String(apiKey || '').trim();
+  if (provider === 'free') {
+    const res = await translateGoogleRaw('Stay hungry, stay foolish.', 'en', targetLang);
+    return { provider: 'free', sample: res.translatedText };
+  }
+  if (!key) {
+    throw new Error('Please enter an API key first.');
+  }
+  if (provider === 'gemini') {
+    const res = await translateWithGemini({
+      text: 'Stay hungry, stay foolish.',
+      targetLang,
+      previousLines: ['Steve Jobs concluded his speech with a famous quote.'],
+      videoTitle: 'Stanford Commencement Address',
+      apiKey: key,
+      model
+    });
+    return { provider: 'gemini', sample: res.translatedText };
+  }
+  if (provider === 'claude') {
+    const res = await translateWithClaude({
+      text: 'Stay hungry, stay foolish.',
+      targetLang,
+      previousLines: ['Steve Jobs concluded his speech with a famous quote.'],
+      videoTitle: 'Stanford Commencement Address',
+      apiKey: key,
+      model
+    });
+    return { provider: 'claude', sample: res.translatedText };
+  }
+  throw new Error('Unsupported provider');
 }
 
 async function getVocabulary() {
@@ -259,16 +594,17 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     try {
       switch (message?.type) {
         case MESSAGE_TYPES.TRANSLATE_TEXT: {
-          const result = await translateText(
-            message.payload?.text,
-            message.payload?.sourceLang,
-            message.payload?.targetLang
-          );
+          const result = await translateSubtitle(message.payload || {});
           sendResponse({ ok: true, data: result });
           break;
         }
         case MESSAGE_TYPES.LOOKUP_WORD: {
           const result = await lookupWord(message.payload || {});
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.TEST_PROVIDER: {
+          const result = await testProvider(message.payload || {});
           sendResponse({ ok: true, data: result });
           break;
         }

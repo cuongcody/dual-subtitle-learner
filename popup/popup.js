@@ -1,9 +1,13 @@
 (() => {
   const {
     DEFAULT_SETTINGS,
+    TRANSLATION_PROVIDERS,
+    GEMINI_MODELS,
+    CLAUDE_MODELS,
     TARGET_LANGUAGES,
     SOURCE_LANGUAGES,
-    STORAGE_KEYS
+    STORAGE_KEYS,
+    MESSAGE_TYPES
   } = globalThis.DSL_CONSTANTS;
   const {
     formatTimestamp,
@@ -15,6 +19,17 @@
     toggleEnabled: document.getElementById('toggle-enabled'),
     targetLang: document.getElementById('target-lang'),
     sourceLang: document.getElementById('source-lang'),
+    translationProvider: document.getElementById('translation-provider'),
+    aiConfigGemini: document.getElementById('ai-config-gemini'),
+    geminiModel: document.getElementById('gemini-model'),
+    geminiApiKey: document.getElementById('gemini-api-key'),
+    btnTestGemini: document.getElementById('btn-test-gemini'),
+    geminiTestStatus: document.getElementById('gemini-test-status'),
+    aiConfigClaude: document.getElementById('ai-config-claude'),
+    claudeModel: document.getElementById('claude-model'),
+    claudeApiKey: document.getElementById('claude-api-key'),
+    btnTestClaude: document.getElementById('btn-test-claude'),
+    claudeTestStatus: document.getElementById('claude-test-status'),
     fontSize: document.getElementById('font-size'),
     toggleShowTranslation: document.getElementById('toggle-show-translation'),
     toggleAutopause: document.getElementById('toggle-autopause'),
@@ -47,14 +62,55 @@
     }
   }
 
+  function syncProviderPanels() {
+    const provider = state.settings.translationProvider || 'free';
+    els.aiConfigGemini.hidden = provider !== 'gemini';
+    els.aiConfigClaude.hidden = provider !== 'claude';
+  }
+
   function syncSettingsUI() {
     els.toggleEnabled.checked = Boolean(state.settings.enabled);
     els.targetLang.value = state.settings.targetLang || 'vi';
     els.sourceLang.value = state.settings.sourceLang || 'auto';
+    els.translationProvider.value = state.settings.translationProvider || 'free';
+    els.geminiModel.value = state.settings.geminiModel || 'gemini-2.5-flash';
+    els.geminiApiKey.value = state.settings.geminiApiKey || '';
+    els.claudeModel.value = state.settings.claudeModel || 'claude-haiku-4-5';
+    els.claudeApiKey.value = state.settings.claudeApiKey || '';
     els.fontSize.value = state.settings.fontSize || 'medium';
     els.toggleShowTranslation.checked = Boolean(state.settings.showTranslation);
     els.toggleAutopause.checked = Boolean(state.settings.autoPauseOnLookup);
     els.toggleHideNative.checked = Boolean(state.settings.hideNativeCaptions);
+    syncProviderPanels();
+  }
+
+  async function runProviderTest(provider, apiKey, model, statusEl, buttonEl) {
+    statusEl.hidden = false;
+    statusEl.classList.remove('is-error');
+    statusEl.textContent = 'Testing connection…';
+    buttonEl.disabled = true;
+    try {
+      const res = await chrome.runtime.sendMessage({
+        type: MESSAGE_TYPES.TEST_PROVIDER,
+        payload: {
+          provider,
+          apiKey: apiKey.trim(),
+          model,
+          targetLang: state.settings.targetLang || 'vi'
+        }
+      });
+      if (res?.ok && res.data?.sample) {
+        statusEl.textContent = `✓ Connected! Sample: "${res.data.sample}"`;
+      } else {
+        statusEl.classList.add('is-error');
+        statusEl.textContent = `✗ ${res?.error || 'Connection failed'}`;
+      }
+    } catch (err) {
+      statusEl.classList.add('is-error');
+      statusEl.textContent = `✗ ${err?.message || 'Test failed'}`;
+    } finally {
+      buttonEl.disabled = false;
+    }
   }
 
   async function saveSettings(partial) {
@@ -243,6 +299,40 @@
     els.sourceLang.addEventListener('change', () =>
       saveSettings({ sourceLang: els.sourceLang.value })
     );
+    els.translationProvider.addEventListener('change', () => {
+      saveSettings({ translationProvider: els.translationProvider.value });
+      syncProviderPanels();
+    });
+    els.geminiModel.addEventListener('change', () =>
+      saveSettings({ geminiModel: els.geminiModel.value })
+    );
+    els.geminiApiKey.addEventListener('input', () =>
+      saveSettings({ geminiApiKey: els.geminiApiKey.value.trim() })
+    );
+    els.btnTestGemini.addEventListener('click', () =>
+      runProviderTest(
+        'gemini',
+        els.geminiApiKey.value,
+        els.geminiModel.value,
+        els.geminiTestStatus,
+        els.btnTestGemini
+      )
+    );
+    els.claudeModel.addEventListener('change', () =>
+      saveSettings({ claudeModel: els.claudeModel.value })
+    );
+    els.claudeApiKey.addEventListener('input', () =>
+      saveSettings({ claudeApiKey: els.claudeApiKey.value.trim() })
+    );
+    els.btnTestClaude.addEventListener('click', () =>
+      runProviderTest(
+        'claude',
+        els.claudeApiKey.value,
+        els.claudeModel.value,
+        els.claudeTestStatus,
+        els.btnTestClaude
+      )
+    );
     els.fontSize.addEventListener('change', () =>
       saveSettings({ fontSize: els.fontSize.value })
     );
@@ -290,6 +380,9 @@
   async function init() {
     populateSelect(els.targetLang, TARGET_LANGUAGES);
     populateSelect(els.sourceLang, SOURCE_LANGUAGES);
+    populateSelect(els.translationProvider, TRANSLATION_PROVIDERS);
+    populateSelect(els.geminiModel, GEMINI_MODELS);
+    populateSelect(els.claudeModel, CLAUDE_MODELS);
 
     const data = await chrome.storage.local.get([
       STORAGE_KEYS.SETTINGS,
