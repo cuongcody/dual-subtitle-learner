@@ -26,12 +26,16 @@
     playerClassObserver: null,
     currentSourceText: '',
     currentTranslatedText: '',
+    lastRenderedSourceText: '',
+    lastSavedWordsVersion: 0,
+    savedWordsVersion: 0,
     debounceTimer: null,
     translateSeq: 0,
     lookupSeq: 0,
     pausedByLookup: false,
     popoverOpen: false,
-    renderScheduled: false
+    renderScheduled: false,
+    attachPollTimer: null
   };
 
   const SHADOW_STYLES = `
@@ -92,16 +96,15 @@
 
     .dsl-subtitle-box {
       pointer-events: auto;
-      background: rgba(12, 14, 20, 0.82);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
-      border: 1px solid rgba(255, 255, 255, 0.12);
-      border-radius: 12px;
+      background: rgba(12, 14, 20, 0.86);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      border-radius: 10px;
       padding: 8px 16px 10px;
       text-align: center;
-      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
       user-select: text;
       max-width: 100%;
+      contain: layout style;
     }
 
     .dsl-source-line {
@@ -230,13 +233,11 @@
       max-height: min(70dvh, 480px);
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
-      background: rgba(17, 24, 39, 0.96);
-      backdrop-filter: blur(12px);
-      -webkit-backdrop-filter: blur(12px);
+      background: rgba(17, 24, 39, 0.98);
       color: #f9fafb;
       border: 1px solid rgba(255, 255, 255, 0.16);
       border-radius: 14px;
-      box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
       padding: 14px 16px;
       pointer-events: auto;
       font-size: 13.5px;
@@ -622,30 +623,38 @@
     state.overlayRoot.classList.remove('is-empty');
     updateNativeCaptionVisibility();
 
-    // Render tokenized source line
-    const tokens = tokenizeSubtitle(state.currentSourceText);
-    const fragment = document.createDocumentFragment();
-    for (const token of tokens) {
-      if (token.type === 'word') {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'dsl-word';
-        if (state.savedWords.has(token.normalized)) {
-          btn.classList.add('is-saved');
+    // Only rebuild source word buttons when source text or saved words actually changed
+    if (
+      state.lastRenderedSourceText !== state.currentSourceText ||
+      state.lastSavedWordsVersion !== state.savedWordsVersion
+    ) {
+      state.lastRenderedSourceText = state.currentSourceText;
+      state.lastSavedWordsVersion = state.savedWordsVersion;
+
+      const tokens = tokenizeSubtitle(state.currentSourceText);
+      const fragment = document.createDocumentFragment();
+      for (const token of tokens) {
+        if (token.type === 'word') {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'dsl-word';
+          if (state.savedWords.has(token.normalized)) {
+            btn.classList.add('is-saved');
+          }
+          btn.textContent = token.text;
+          btn.dataset.word = token.text;
+          btn.dataset.normalized = token.normalized;
+          btn.addEventListener('click', (event) => {
+            event.stopPropagation();
+            openWordPopover(token.text, btn);
+          });
+          fragment.appendChild(btn);
+        } else {
+          fragment.appendChild(document.createTextNode(token.text));
         }
-        btn.textContent = token.text;
-        btn.dataset.word = token.text;
-        btn.dataset.normalized = token.normalized;
-        btn.addEventListener('click', (event) => {
-          event.stopPropagation();
-          openWordPopover(token.text, btn);
-        });
-        fragment.appendChild(btn);
-      } else {
-        fragment.appendChild(document.createTextNode(token.text));
       }
+      state.sourceLineEl.replaceChildren(fragment);
     }
-    state.sourceLineEl.replaceChildren(fragment);
 
     // Render translated line
     if (!state.settings.showTranslation) {
@@ -1018,6 +1027,7 @@
           if (res?.ok) {
             isSaved = false;
             state.savedWords.delete(normalized);
+            state.savedWordsVersion++;
             syncSaveBtn();
             scheduleRender();
           }
@@ -1040,6 +1050,7 @@
           if (res?.ok) {
             isSaved = true;
             state.savedWords.add(normalized);
+            state.savedWordsVersion++;
             syncSaveBtn();
             scheduleRender();
           }
@@ -1055,10 +1066,35 @@
     requestAnimationFrame(() => positionPopover(anchorEl));
   }
 
+  function observeCaptionContainer() {
+    if (!state.playerEl) return false;
+    const container =
+      state.playerEl.querySelector('.ytp-caption-window-container') ||
+      state.playerEl.querySelector('.caption-window');
+    if (!container) return false;
+    if (state.captionContainerEl === container && state.captionObserver) return true;
+
+    if (state.captionObserver) {
+      state.captionObserver.disconnect();
+    }
+    state.captionContainerEl = container;
+    state.captionObserver = new MutationObserver(() => {
+      handleCaptionMutation();
+    });
+    state.captionObserver.observe(container, {
+      childList: true,
+      subtree: true,
+      characterData: true
+    });
+    handleCaptionMutation();
+    return true;
+  }
+
   function attachToPlayer(playerEl) {
     if (!playerEl) return;
     if (state.playerEl === playerEl && state.hostEl?.isConnected) {
       mountPlayerToggleButton();
+      observeCaptionContainer();
       return;
     }
 
@@ -1075,37 +1111,44 @@
       if (!state.playerToggleBtn?.isConnected) {
         mountPlayerToggleButton();
       }
+      if (!state.captionContainerEl?.isConnected) {
+        observeCaptionContainer();
+      }
     });
     state.playerClassObserver.observe(playerEl, {
       attributes: true,
       attributeFilter: ['class']
     });
 
-    // Observe captions inside the player
-    state.captionObserver = new MutationObserver(() => {
-      handleCaptionMutation();
-    });
-    state.captionObserver.observe(playerEl, {
-      childList: true,
-      subtree: true,
-      characterData: true
-    });
+    // Scope caption MutationObserver strictly to .ytp-caption-window-container
+    // instead of the entire #movie_player (avoids firing on every progress bar / mouse tick).
+    if (!observeCaptionContainer()) {
+      // Wait lightly for YouTube to insert .ytp-caption-window-container (direct children only)
+      state.captionObserver = new MutationObserver(() => {
+        if (observeCaptionContainer()) {
+          handleCaptionMutation();
+        }
+      });
+      state.captionObserver.observe(playerEl, { childList: true });
+    }
 
-    if (state.videoEl) {
-      state.videoEl.addEventListener('timeupdate', handleCaptionMutation);
+    // Only listen to native textTracks cuechange (for iOS Safari), not every timeupdate tick
+    if (state.videoEl?.textTracks) {
+      state.videoEl.textTracks.addEventListener?.('change', handleCaptionMutation);
     }
 
     handleCaptionMutation();
   }
 
   function disconnectObservers() {
-    if (state.videoEl) {
-      state.videoEl.removeEventListener('timeupdate', handleCaptionMutation);
+    if (state.videoEl?.textTracks) {
+      state.videoEl.textTracks.removeEventListener?.('change', handleCaptionMutation);
     }
     if (state.captionObserver) {
       state.captionObserver.disconnect();
       state.captionObserver = null;
     }
+    state.captionContainerEl = null;
     if (state.playerClassObserver) {
       state.playerClassObserver.disconnect();
       state.playerClassObserver = null;
@@ -1165,6 +1208,7 @@
       state.savedWords = new Set(
         vocab.map((v) => v.normalized || String(v.word || '').toLowerCase())
       );
+      state.savedWordsVersion++;
       scheduleRender();
     }
   });
@@ -1181,18 +1225,20 @@
     await loadInitialState();
     findAndAttachPlayer();
 
-    // Watch for delayed player mounting on YouTube SPA
-    const bootObserver = new MutationObserver(() => {
+    // Lightweight periodic check only when player or caption container isn't attached yet
+    // (avoids observing the entire document.documentElement subtree on Windows Chrome).
+    state.attachPollTimer = setInterval(() => {
       if (!state.playerEl || !state.playerEl.isConnected) {
         findAndAttachPlayer();
-      } else if (!state.playerToggleBtn?.isConnected) {
-        mountPlayerToggleButton();
+      } else {
+        if (!state.playerToggleBtn?.isConnected) {
+          mountPlayerToggleButton();
+        }
+        if (!state.captionContainerEl?.isConnected) {
+          observeCaptionContainer();
+        }
       }
-    });
-    bootObserver.observe(document.documentElement, {
-      childList: true,
-      subtree: true
-    });
+    }, 1500);
   }
 
   init();

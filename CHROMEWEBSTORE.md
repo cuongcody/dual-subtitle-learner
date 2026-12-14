@@ -117,6 +117,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 1.0.1 | 2026-12-14 | Major Windows Chrome performance optimization: removed GPU-heavy backdrop-filter over video, scoped MutationObserver strictly to caption container, avoided redundant DOM rebuilds. | Draft |
 | 1.0.0 | 2026-12-14 | Initial release: YouTube dual subtitles, click-to-lookup dictionary with context, auto-pause/resume, local vocabulary book with timestamp links and CSV export. | Draft |
 
 ## Review Notes
