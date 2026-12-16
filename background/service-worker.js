@@ -1087,16 +1087,37 @@ const COMMON_IPA = {
   "there's": '/ðeərz/', "what's": '/wɒts/', "i've": '/aɪv/', "i'll": '/aɪl/'
 };
 
+async function fetchDatamuseIpa(word) {
+  try {
+    const url = `https://api.datamuse.com/words?sp=${encodeURIComponent(word)}&md=r&qe=sp&max=1&ipa=1`;
+    const res = await fetch(url);
+    if (!res.ok) return '';
+    const list = await res.json();
+    const tags = Array.isArray(list?.[0]?.tags) ? list[0].tags : [];
+    const ipaTag = tags.find((t) => typeof t === 'string' && t.startsWith('ipa_pron:'));
+    if (!ipaTag) return '';
+    const raw = ipaTag.slice('ipa_pron:'.length).trim();
+    return raw ? `/${raw}/` : '';
+  } catch {
+    return '';
+  }
+}
+
 async function fetchSingleWordIpa(word) {
   const clean = String(word || '').trim().toLowerCase();
   if (!clean || !/^[a-z][a-z'-]*$/i.test(clean)) return '';
 
-  const tryFetch = async (candidate) => {
+  // Primary: Datamuse CMU Pronouncing Dictionary (134,000+ words, fast, no 429 rate-limit)
+  let ipa = await fetchDatamuseIpa(clean);
+  if (ipa) return ipa;
+
+  // Secondary: Free Dictionary API
+  const tryDict = async (candidate) => {
     const dict = await fetchEnglishDictionary(candidate);
     return dict?.phonetic || '';
   };
 
-  let ipa = await tryFetch(clean);
+  ipa = await tryDict(clean);
   if (ipa) return ipa;
 
   // Stem fallback for inflected English forms (-s, -es, -ed, -ing)
@@ -1114,7 +1135,7 @@ async function fetchSingleWordIpa(word) {
 
   for (const stem of stems) {
     if (COMMON_IPA[stem]) return COMMON_IPA[stem];
-    ipa = await tryFetch(stem);
+    ipa = await fetchDatamuseIpa(stem);
     if (ipa) return ipa;
   }
   return '';
@@ -1127,7 +1148,7 @@ async function lookupPhoneticsBatch(words) {
         .map((w) => String(w || '').trim().toLowerCase())
         .filter((w) => w && /^[a-z][a-z'-]*$/i.test(w))
     )
-  ).slice(0, 30);
+  ).slice(0, 80);
 
   const result = {};
   if (unique.length === 0) return result;
@@ -1166,10 +1187,10 @@ async function lookupPhoneticsBatch(words) {
     }
 
     if (dirty) {
-      // Cap persistent IPA cache at 2500 entries to stay lightweight
+      // Cap persistent IPA cache at 4000 entries to stay lightweight
       const keys = Object.keys(ipaCache);
-      if (keys.length > 2500) {
-        for (const k of keys.slice(0, keys.length - 2500)) {
+      if (keys.length > 4000) {
+        for (const k of keys.slice(0, keys.length - 4000)) {
           delete ipaCache[k];
         }
       }

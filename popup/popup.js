@@ -754,19 +754,28 @@
     populateSelect(els.geminiModel, GEMINI_MODELS);
     populateSelect(els.claudeModel, CLAUDE_MODELS);
 
-    const data = await chrome.storage.local.get([
-      STORAGE_KEYS.SETTINGS,
-      STORAGE_KEYS.VOCABULARY
-    ]);
-    state.settings = { ...DEFAULT_SETTINGS, ...(data[STORAGE_KEYS.SETTINGS] || {}) };
-    state.vocabulary = Array.isArray(data[STORAGE_KEYS.VOCABULARY])
-      ? data[STORAGE_KEYS.VOCABULARY]
-      : [];
-
-    syncSettingsUI();
-    await refreshCacheButton();
-    renderVocabulary();
+    // Bind UI events immediately before any async storage calls so Popup is always responsive
     bindEvents();
+
+    try {
+      const data = await chrome.storage.local.get([
+        STORAGE_KEYS.SETTINGS,
+        STORAGE_KEYS.VOCABULARY
+      ]);
+      state.settings = { ...DEFAULT_SETTINGS, ...(data[STORAGE_KEYS.SETTINGS] || {}) };
+      state.vocabulary = Array.isArray(data[STORAGE_KEYS.VOCABULARY])
+        ? data[STORAGE_KEYS.VOCABULARY]
+        : [];
+
+      syncSettingsUI();
+      renderVocabulary();
+    } catch (err) {
+      console.warn('[DSL] Popup init load failed:', err);
+      syncSettingsUI();
+    }
+
+    // Load cache count asynchronously without blocking Popup interaction
+    refreshCacheButton().catch(() => {});
   }
 
   init();

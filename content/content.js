@@ -479,12 +479,12 @@
 
     .dsl-word-ipa {
       display: none;
-      font-size: 0.5em;
+      font-size: 0.52em;
       font-weight: 500;
       line-height: 1.15;
       color: #c7d2fe;
-      opacity: 0.9;
-      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      opacity: 0.92;
+      font-family: "Segoe UI", "Arial Unicode MS", "Lucida Sans Unicode", -apple-system, BlinkMacSystemFont, sans-serif;
       margin-bottom: 1px;
       white-space: nowrap;
       user-select: none;
@@ -802,11 +802,20 @@
     try {
       const data = await chrome.storage.local.get([
         STORAGE_KEYS.SETTINGS,
-        STORAGE_KEYS.VOCABULARY
+        STORAGE_KEYS.VOCABULARY,
+        STORAGE_KEYS.IPA_CACHE
       ]);
       state.settings = { ...DEFAULT_SETTINGS, ...(data[STORAGE_KEYS.SETTINGS] || {}) };
       const vocab = Array.isArray(data[STORAGE_KEYS.VOCABULARY]) ? data[STORAGE_KEYS.VOCABULARY] : [];
       state.savedWords = new Set(vocab.map((v) => v.normalized || String(v.word || '').toLowerCase()));
+
+      // Hydrate persistent IPA dictionary into RAM for 0ms pronunciation on all videos
+      const storedIpa = data[STORAGE_KEYS.IPA_CACHE];
+      if (storedIpa && typeof storedIpa === 'object') {
+        for (const [w, ipa] of Object.entries(storedIpa)) {
+          if (w && ipa) state.ipaCache.set(w, ipa);
+        }
+      }
     } catch (err) {
       console.warn('[DSL] Failed to load initial state:', err);
     }
@@ -1789,6 +1798,27 @@
     if (!state.settings.enabled || !state.settings.showTranslation || !state.timelineCues.length) return;
 
     state.prefetchRunning = true;
+    // Pre-fetch IPA phonetics for all upcoming words in this window in parallel (0ms display!)
+    if (state.settings.showPhonetics) {
+      const windowWords = [];
+      for (let i = start; i < end; i++) {
+        const toks = tokenizeSubtitle(state.timelineCues[i].text);
+        for (const t of toks) {
+          if (
+            t.type === 'word' &&
+            /^[a-z][a-z'-]*$/i.test(t.normalized) &&
+            !state.ipaCache.has(t.normalized) &&
+            !state.ipaRequested.has(t.normalized)
+          ) {
+            windowWords.push(t.normalized);
+          }
+        }
+      }
+      if (windowWords.length > 0) {
+        requestPhoneticsForWords(windowWords);
+      }
+    }
+
     const gen = state.prefetchGeneration;
     updateTranslationProgressUI();
 
@@ -1837,6 +1867,27 @@
     if (batch.length === 0) {
       state.prefetchedWindows.add(winKey);
       return true;
+    }
+
+    // Pre-fetch IPA phonetics for all upcoming words in this window in parallel (0ms display!)
+    if (state.settings.showPhonetics) {
+      const windowWords = [];
+      for (let i = start; i < end; i++) {
+        const toks = tokenizeSubtitle(state.timelineCues[i].text);
+        for (const t of toks) {
+          if (
+            t.type === 'word' &&
+            /^[a-z][a-z'-]*$/i.test(t.normalized) &&
+            !state.ipaCache.has(t.normalized) &&
+            !state.ipaRequested.has(t.normalized)
+          ) {
+            windowWords.push(t.normalized);
+          }
+        }
+      }
+      if (windowWords.length > 0) {
+        requestPhoneticsForWords(windowWords);
+      }
     }
 
     const gen = state.prefetchGeneration;

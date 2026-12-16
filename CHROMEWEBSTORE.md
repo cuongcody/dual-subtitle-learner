@@ -64,7 +64,7 @@ English
 | `storage` | permissions | Stores the user's subtitle preferences (target language, source language, font size, auto-pause toggle) and personal saved vocabulary book locally on the device. |
 | `https://translate.googleapis.com/*` | host_permissions | Translates active YouTube subtitle lines and clicked words into the user's chosen target language (default free context-aware mode). |
 | `https://edge.microsoft.com/*`, `https://api-edge.cognitive.microsofttranslator.com/*` | host_permissions | Optional free translation engine (Microsoft Translate) when selected by the user in Settings. |
-| `https://api.dictionaryapi.dev/*` | host_permissions | Retrieves English IPA phonetics, audio pronunciation links, and dictionary definitions when the user clicks an English word in subtitles. |
+| `https://api.dictionaryapi.dev/*`, `https://api.datamuse.com/*` | host_permissions | Retrieves English IPA phonetics (CMU Pronouncing Dictionary 134k+ words), audio pronunciation links, and dictionary definitions for subtitles and word lookup. |
 | `https://generativelanguage.googleapis.com/*` | host_permissions | Optional: when the user supplies their own Google Gemini API key and selects Gemini AI mode, translates subtitles and explains clicked words using video context. |
 | `https://api.anthropic.com/*` | host_permissions | Optional: when the user supplies their own Anthropic Claude API key and selects Claude AI mode, translates subtitles and explains clicked words using video context. |
 | `https://www.youtube.com/*`, `https://m.youtube.com/*` | content_scripts | Reads active YouTube caption text on desktop and mobile video players, renders the dual-subtitle overlay and clickable word lookup card, and adds a quick toggle button to the player controls. |
@@ -120,6 +120,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 1.6.1 | 2026-12-16 | Switched IPA lookup to Datamuse CMU Pronouncing Dictionary (134k+ words, no 429 rate-limit) with timeline batch pre-fetching & startup RAM hydration (4,000-word cache), fixed Windows IPA font rendering, and made Popup Settings open instantaneously on Windows. | Draft |
 | 1.6.0 | 2026-12-16 | Added per-word pronunciation guide above English subtitles (Standard IPA default + Auto/Vietnamese/Simple respelling), persistent LRU video translation cache (40 videos, 0ms instant reload), and automatic Microsoft Translate fallback when Cloud/AI is unavailable (auto-recovers on next video when back on allowed network). | Draft |
 | 1.5.0 | 2026-12-16 | Added password-protected Private Cloud AI option (Claude & Gemini keys kept securely on server with Home-IP allowlist; no API key stored in browser). | Draft |
 | 1.4.0 | 2026-12-16 | Major learner upgrade: Microsoft Translate as default free engine + Chrome Built-in offline Translator, word-by-word Karaoke highlight synced with speech, auto-save on word lookup, Blur translation (V), sentence navigation (A/S/D) & Shadowing auto-pause, multi-word phrase lookup (Shift+Click / drag-select), draggable subtitle overlay, live color & opacity customization, Popup Flashcard Review (Cloze + SRS) & Anki TSV export. | Draft |
