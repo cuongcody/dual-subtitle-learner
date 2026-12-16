@@ -1,7 +1,7 @@
 (() => {
   const {
     DEFAULT_SETTINGS,
-    TRANSLATION_PROVIDERS,
+    TRANSLATION_PROVIDER_GROUPS,
     AI_SCOPES,
     GEMINI_MODELS,
     CLAUDE_MODELS,
@@ -13,7 +13,10 @@
   const {
     formatTimestamp,
     buildYouTubeTimestampUrl,
-    vocabularyToCsv
+    vocabularyToCsv,
+    vocabularyToAnkiTsv,
+    makeClozeSentence,
+    computeNextSrs
   } = globalThis.DSL_TEXT_UTILS;
 
   const els = {
@@ -21,6 +24,9 @@
     targetLang: document.getElementById('target-lang'),
     sourceLang: document.getElementById('source-lang'),
     translationProvider: document.getElementById('translation-provider'),
+    freeConfigChromeAi: document.getElementById('free-config-chrome-ai'),
+    btnTestChromeAi: document.getElementById('btn-test-chrome-ai'),
+    chromeAiTestStatus: document.getElementById('chrome-ai-test-status'),
     aiScopeWrap: document.getElementById('ai-scope-wrap'),
     aiScope: document.getElementById('ai-scope'),
     aiConfigGemini: document.getElementById('ai-config-gemini'),
@@ -38,25 +44,62 @@
     btnTestClaude: document.getElementById('btn-test-claude'),
     claudeTestStatus: document.getElementById('claude-test-status'),
     fontSize: document.getElementById('font-size'),
+    colorSource: document.getElementById('color-source'),
+    colorTarget: document.getElementById('color-target'),
+    colorHighlight: document.getElementById('color-highlight'),
+    colorBg: document.getElementById('color-bg'),
+    bgOpacity: document.getElementById('bg-opacity'),
+    bgOpacityVal: document.getElementById('bg-opacity-val'),
+    btnResetColors: document.getElementById('btn-reset-colors'),
     toggleShowTranslation: document.getElementById('toggle-show-translation'),
+    toggleAutosave: document.getElementById('toggle-autosave'),
+    toggleKaraoke: document.getElementById('toggle-karaoke'),
+    toggleBlur: document.getElementById('toggle-blur'),
+    toggleShadowing: document.getElementById('toggle-shadowing'),
     toggleAutopause: document.getElementById('toggle-autopause'),
     toggleHideNative: document.getElementById('toggle-hide-native'),
     tabButtons: Array.from(document.querySelectorAll('.tab-btn')),
     panelSettings: document.getElementById('panel-settings'),
     panelVocab: document.getElementById('panel-vocab'),
+    panelReview: document.getElementById('panel-review'),
     vocabCount: document.getElementById('vocab-count'),
+    dueCount: document.getElementById('due-count'),
+    statTotal: document.getElementById('stat-total'),
+    statToday: document.getElementById('stat-today'),
+    statMastered: document.getElementById('stat-mastered'),
     vocabSearch: document.getElementById('vocab-search'),
     btnExportCsv: document.getElementById('btn-export-csv'),
+    btnExportAnki: document.getElementById('btn-export-anki'),
     filterPills: Array.from(document.querySelectorAll('.pill')),
     vocabList: document.getElementById('vocab-list'),
-    vocabEmpty: document.getElementById('vocab-empty')
+    vocabEmpty: document.getElementById('vocab-empty'),
+    reviewCardWrap: document.getElementById('review-card-wrap'),
+    reviewProgress: document.getElementById('review-progress'),
+    btnReviewSpeak: document.getElementById('btn-review-speak'),
+    reviewCloze: document.getElementById('review-cloze'),
+    reviewHint: document.getElementById('review-hint'),
+    reviewAnswer: document.getElementById('review-answer'),
+    reviewWord: document.getElementById('review-word'),
+    reviewPhonetic: document.getElementById('review-phonetic'),
+    reviewMeaning: document.getElementById('review-meaning'),
+    reviewFullSentence: document.getElementById('review-full-sentence'),
+    btnShowAnswer: document.getElementById('btn-show-answer'),
+    reviewRateRow: document.getElementById('review-rate-row'),
+    btnRateAgain: document.getElementById('btn-rate-again'),
+    btnRateGood: document.getElementById('btn-rate-good'),
+    reviewEmpty: document.getElementById('review-empty'),
+    reviewEmptyTitle: document.getElementById('review-empty-title'),
+    reviewEmptyDesc: document.getElementById('review-empty-desc'),
+    btnPracticeAll: document.getElementById('btn-practice-all')
   };
 
   const state = {
     settings: { ...DEFAULT_SETTINGS },
     vocabulary: [],
     filter: 'all',
-    searchQuery: ''
+    searchQuery: '',
+    reviewQueue: [],
+    reviewIndex: 0
   };
 
   function populateSelect(selectEl, options) {
@@ -69,9 +112,26 @@
     }
   }
 
+  function populateGroupedSelect(selectEl, groups) {
+    selectEl.replaceChildren();
+    for (const group of groups) {
+      const optgroup = document.createElement('optgroup');
+      optgroup.label = group.label;
+      for (const opt of group.options) {
+        const el = document.createElement('option');
+        el.value = opt.code;
+        el.textContent = opt.label;
+        optgroup.appendChild(el);
+      }
+      selectEl.appendChild(optgroup);
+    }
+  }
+
   function syncProviderPanels() {
-    const provider = state.settings.translationProvider || 'free';
-    els.aiScopeWrap.hidden = provider === 'free';
+    const provider = state.settings.translationProvider || 'microsoft';
+    const isApiKeyProvider = provider === 'gemini' || provider === 'claude';
+    els.freeConfigChromeAi.hidden = provider !== 'chrome_ai';
+    els.aiScopeWrap.hidden = !isApiKeyProvider;
     els.aiConfigGemini.hidden = provider !== 'gemini';
     els.aiConfigClaude.hidden = provider !== 'claude';
     els.geminiCustomModelWrap.hidden = els.geminiModel.value !== 'custom';
@@ -82,7 +142,7 @@
     els.toggleEnabled.checked = Boolean(state.settings.enabled);
     els.targetLang.value = state.settings.targetLang || 'vi';
     els.sourceLang.value = state.settings.sourceLang || 'auto';
-    els.translationProvider.value = state.settings.translationProvider || 'free';
+    els.translationProvider.value = state.settings.translationProvider || 'microsoft';
     els.aiScope.value = state.settings.aiScope || 'both';
     els.geminiModel.value = state.settings.geminiModel || 'gemini-3.8-flash';
     els.geminiCustomModel.value = state.settings.geminiCustomModel || '';
@@ -91,7 +151,18 @@
     els.claudeCustomModel.value = state.settings.claudeCustomModel || '';
     els.claudeApiKey.value = state.settings.claudeApiKey || '';
     els.fontSize.value = state.settings.fontSize || 'medium';
+    els.colorSource.value = state.settings.sourceColor || '#ffffff';
+    els.colorTarget.value = state.settings.targetColor || '#fde047';
+    els.colorHighlight.value = state.settings.highlightColor || '#fde047';
+    els.colorBg.value = state.settings.bgColor || '#0c0e14';
+    const op = Number(state.settings.bgOpacity ?? 86);
+    els.bgOpacity.value = String(op);
+    els.bgOpacityVal.textContent = `${op}%`;
     els.toggleShowTranslation.checked = Boolean(state.settings.showTranslation);
+    els.toggleAutosave.checked = Boolean(state.settings.autoSaveOnLookup);
+    els.toggleKaraoke.checked = Boolean(state.settings.karaokeHighlight);
+    els.toggleBlur.checked = Boolean(state.settings.blurTranslation);
+    els.toggleShadowing.checked = Boolean(state.settings.shadowingAutoPause);
     els.toggleAutopause.checked = Boolean(state.settings.autoPauseOnLookup);
     els.toggleHideNative.checked = Boolean(state.settings.hideNativeCaptions);
     syncProviderPanels();
@@ -152,6 +223,32 @@
     }
   }
 
+  function getDueVocabulary() {
+    const now = Date.now();
+    return state.vocabulary.filter((item) => {
+      if (item.mastered) return false;
+      if (!item.nextReviewAt) return true;
+      return new Date(item.nextReviewAt).getTime() <= now;
+    });
+  }
+
+  function updateStats() {
+    const todayPrefix = new Date().toISOString().slice(0, 10);
+    const total = state.vocabulary.length;
+    const mastered = state.vocabulary.filter((v) => v.mastered).length;
+    const todayCount = state.vocabulary.filter(
+      (v) =>
+        String(v.createdAt || '').startsWith(todayPrefix) ||
+        String(v.lastReviewedAt || '').startsWith(todayPrefix)
+    ).length;
+
+    els.vocabCount.textContent = String(total);
+    els.dueCount.textContent = String(getDueVocabulary().length);
+    els.statTotal.textContent = String(total);
+    els.statToday.textContent = String(todayCount);
+    els.statMastered.textContent = String(mastered);
+  }
+
   function getFilteredVocabulary() {
     const q = state.searchQuery.trim().toLowerCase();
     return state.vocabulary.filter((item) => {
@@ -167,7 +264,7 @@
   }
 
   function renderVocabulary() {
-    els.vocabCount.textContent = String(state.vocabulary.length);
+    updateStats();
     const items = getFilteredVocabulary();
     els.vocabList.replaceChildren();
 
@@ -276,6 +373,73 @@
     els.vocabList.appendChild(fragment);
   }
 
+  // --- Flashcard Review ---
+
+  function startReviewSession(practiceAll = false) {
+    const source = practiceAll ? [...state.vocabulary] : getDueVocabulary();
+    state.reviewQueue = source;
+    state.reviewIndex = 0;
+    renderReviewCard();
+  }
+
+  function renderReviewCard() {
+    updateStats();
+    const item = state.reviewQueue[state.reviewIndex];
+    if (!item) {
+      els.reviewCardWrap.hidden = true;
+      els.reviewEmpty.hidden = false;
+      if (state.vocabulary.length === 0) {
+        els.reviewEmptyTitle.textContent = 'No words to review yet';
+        els.reviewEmptyDesc.textContent =
+          'Click any word while watching YouTube — it auto-saves into your review deck!';
+        els.btnPracticeAll.hidden = true;
+      } else {
+        els.reviewEmptyTitle.textContent = 'All caught up! 🎉';
+        els.reviewEmptyDesc.textContent =
+          'You have reviewed all due cards. Come back later or practice all saved words now.';
+        els.btnPracticeAll.hidden = false;
+      }
+      return;
+    }
+
+    els.reviewEmpty.hidden = true;
+    els.reviewCardWrap.hidden = false;
+    els.reviewProgress.textContent = `${state.reviewIndex + 1} / ${state.reviewQueue.length}`;
+
+    els.reviewCloze.textContent = item.contextSentence
+      ? makeClozeSentence(item.contextSentence, item.word)
+      : `What does "${item.translation}" mean?`;
+    els.reviewHint.textContent = item.contextTranslation || item.translation || '';
+
+    els.reviewWord.textContent = item.word;
+    els.reviewPhonetic.textContent = item.phonetic || '';
+    els.reviewMeaning.textContent = item.translation || '';
+    els.reviewFullSentence.textContent = item.contextSentence || '';
+
+    els.reviewAnswer.hidden = true;
+    els.btnShowAnswer.hidden = false;
+    els.reviewRateRow.hidden = true;
+  }
+
+  async function rateCurrentCard(rating) {
+    const item = state.reviewQueue[state.reviewIndex];
+    if (!item) return;
+
+    const srsUpdate = computeNextSrs(item, rating);
+    state.vocabulary = state.vocabulary.map((v) =>
+      v.id === item.id ? { ...v, ...srsUpdate } : v
+    );
+    await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: state.vocabulary });
+
+    if (rating === 'again') {
+      // Re-insert near the end of current session so learner practices it again
+      state.reviewQueue.push({ ...item, ...srsUpdate });
+    }
+    state.reviewIndex++;
+    renderVocabulary();
+    renderReviewCard();
+  }
+
   async function toggleMastered(id) {
     state.vocabulary = state.vocabulary.map((item) =>
       item.id === id ? { ...item, mastered: !item.mastered } : item
@@ -290,16 +454,32 @@
     renderVocabulary();
   }
 
-  function exportCsv() {
-    if (state.vocabulary.length === 0) return;
-    const csv = vocabularyToCsv(state.vocabulary);
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  function downloadFile(content, filename, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `dual-subtitle-vocabulary-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
+
+  function exportCsv() {
+    if (state.vocabulary.length === 0) return;
+    downloadFile(
+      vocabularyToCsv(state.vocabulary),
+      `dual-subtitle-vocabulary-${new Date().toISOString().slice(0, 10)}.csv`,
+      'text/csv;charset=utf-8;'
+    );
+  }
+
+  function exportAnki() {
+    if (state.vocabulary.length === 0) return;
+    downloadFile(
+      vocabularyToAnkiTsv(state.vocabulary),
+      `dual-subtitle-anki-${new Date().toISOString().slice(0, 10)}.tsv`,
+      'text/tab-separated-values;charset=utf-8;'
+    );
   }
 
   function bindEvents() {
@@ -316,6 +496,15 @@
       saveSettings({ translationProvider: els.translationProvider.value });
       syncProviderPanels();
     });
+    els.btnTestChromeAi.addEventListener('click', () =>
+      runProviderTest(
+        'chrome_ai',
+        '',
+        '',
+        els.chromeAiTestStatus,
+        els.btnTestChromeAi
+      )
+    );
     els.aiScope.addEventListener('change', () =>
       saveSettings({ aiScope: els.aiScope.value })
     );
@@ -368,8 +557,47 @@
     els.fontSize.addEventListener('change', () =>
       saveSettings({ fontSize: els.fontSize.value })
     );
+    els.colorSource.addEventListener('input', () =>
+      saveSettings({ sourceColor: els.colorSource.value })
+    );
+    els.colorTarget.addEventListener('input', () =>
+      saveSettings({ targetColor: els.colorTarget.value })
+    );
+    els.colorHighlight.addEventListener('input', () =>
+      saveSettings({ highlightColor: els.colorHighlight.value })
+    );
+    els.colorBg.addEventListener('input', () =>
+      saveSettings({ bgColor: els.colorBg.value })
+    );
+    els.bgOpacity.addEventListener('input', () => {
+      const val = Number(els.bgOpacity.value);
+      els.bgOpacityVal.textContent = `${val}%`;
+      saveSettings({ bgOpacity: val });
+    });
+    els.btnResetColors.addEventListener('click', async () => {
+      await saveSettings({
+        sourceColor: DEFAULT_SETTINGS.sourceColor,
+        targetColor: DEFAULT_SETTINGS.targetColor,
+        highlightColor: DEFAULT_SETTINGS.highlightColor,
+        bgColor: DEFAULT_SETTINGS.bgColor,
+        bgOpacity: DEFAULT_SETTINGS.bgOpacity
+      });
+      syncSettingsUI();
+    });
     els.toggleShowTranslation.addEventListener('change', () =>
       saveSettings({ showTranslation: els.toggleShowTranslation.checked })
+    );
+    els.toggleAutosave.addEventListener('change', () =>
+      saveSettings({ autoSaveOnLookup: els.toggleAutosave.checked })
+    );
+    els.toggleKaraoke.addEventListener('change', () =>
+      saveSettings({ karaokeHighlight: els.toggleKaraoke.checked })
+    );
+    els.toggleBlur.addEventListener('change', () =>
+      saveSettings({ blurTranslation: els.toggleBlur.checked })
+    );
+    els.toggleShadowing.addEventListener('change', () =>
+      saveSettings({ shadowingAutoPause: els.toggleShadowing.checked })
     );
     els.toggleAutopause.addEventListener('change', () =>
       saveSettings({ autoPauseOnLookup: els.toggleAutopause.checked })
@@ -388,6 +616,10 @@
         }
         els.panelSettings.hidden = targetTab !== 'settings';
         els.panelVocab.hidden = targetTab !== 'vocab';
+        els.panelReview.hidden = targetTab !== 'review';
+        if (targetTab === 'review') {
+          startReviewSession(false);
+        }
       });
     }
 
@@ -407,12 +639,26 @@
     }
 
     els.btnExportCsv.addEventListener('click', exportCsv);
+    els.btnExportAnki.addEventListener('click', exportAnki);
+
+    els.btnReviewSpeak.addEventListener('click', () => {
+      const item = state.reviewQueue[state.reviewIndex];
+      if (item) speakWord(item.word, item.audioUrl);
+    });
+    els.btnShowAnswer.addEventListener('click', () => {
+      els.reviewAnswer.hidden = false;
+      els.btnShowAnswer.hidden = true;
+      els.reviewRateRow.hidden = false;
+    });
+    els.btnRateAgain.addEventListener('click', () => rateCurrentCard('again'));
+    els.btnRateGood.addEventListener('click', () => rateCurrentCard('good'));
+    els.btnPracticeAll.addEventListener('click', () => startReviewSession(true));
   }
 
   async function init() {
     populateSelect(els.targetLang, TARGET_LANGUAGES);
     populateSelect(els.sourceLang, SOURCE_LANGUAGES);
-    populateSelect(els.translationProvider, TRANSLATION_PROVIDERS);
+    populateGroupedSelect(els.translationProvider, TRANSLATION_PROVIDER_GROUPS);
     populateSelect(els.aiScope, AI_SCOPES);
     populateSelect(els.geminiModel, GEMINI_MODELS);
     populateSelect(els.claudeModel, CLAUDE_MODELS);

@@ -63,6 +63,7 @@ English
 |------------|------|---------------|
 | `storage` | permissions | Stores the user's subtitle preferences (target language, source language, font size, auto-pause toggle) and personal saved vocabulary book locally on the device. |
 | `https://translate.googleapis.com/*` | host_permissions | Translates active YouTube subtitle lines and clicked words into the user's chosen target language (default free context-aware mode). |
+| `https://edge.microsoft.com/*`, `https://api-edge.cognitive.microsofttranslator.com/*` | host_permissions | Optional free translation engine (Microsoft Translate) when selected by the user in Settings. |
 | `https://api.dictionaryapi.dev/*` | host_permissions | Retrieves English IPA phonetics, audio pronunciation links, and dictionary definitions when the user clicks an English word in subtitles. |
 | `https://generativelanguage.googleapis.com/*` | host_permissions | Optional: when the user supplies their own Google Gemini API key and selects Gemini AI mode, translates subtitles and explains clicked words using video context. |
 | `https://api.anthropic.com/*` | host_permissions | Optional: when the user supplies their own Anthropic Claude API key and selects Claude AI mode, translates subtitles and explains clicked words using video context. |
@@ -119,6 +120,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 1.4.0 | 2026-12-16 | Major learner upgrade: Microsoft Translate as default free engine + Chrome Built-in offline Translator, word-by-word Karaoke highlight synced with speech, auto-save on word lookup, Blur translation (V), sentence navigation (A/S/D) & Shadowing auto-pause, multi-word phrase lookup (Shift+Click / drag-select), draggable subtitle overlay, live color & opacity customization, Popup Flashcard Review (Cloze + SRS) & Anki TSV export. | Draft |
 | 1.3.0 | 2026-12-16 | Full-timeline batch pre-fetch (0ms instant subtitles with zero mid-reading flicker), sentence-aware Free mode grouping, sequential background translation queue (runs while paused), and interactive circular progress indicator with explanatory hover tooltip. | Draft |
 | 1.2.0 | 2026-12-16 | Progressive 2-stage translation (instant Free preview + seamless Claude/Gemini AI upgrade with ✦ badge), latest Claude 5.x & Gemini 3.8 model list + custom model ID support, resilient caption polling and dead-context auto-teardown. | Draft |
 | 1.1.1 | 2026-12-16 | Added AI Usage Scope selector (`Subtitles + Word Lookup` vs `Word Lookup Only` hybrid mode) for personal local usage. | Draft |

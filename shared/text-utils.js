@@ -124,7 +124,7 @@
 
     let cues = [];
 
-    // 1. JSON3 format (most common on modern YouTube web)
+    // 1. JSON3 format (most common on modern YouTube web, includes exact tOffsetMs per word!)
     if (raw.startsWith('{')) {
       try {
         const data = JSON.parse(raw);
@@ -139,7 +139,25 @@
             const duration = typeof ev.dDurationMs === 'number' && ev.dDurationMs > 0
               ? ev.dDurationMs / 1000
               : 3.5;
-            cues.push({ id: cues.length, start, end: start + duration, text });
+
+            // Extract exact per-word start times when YouTube provides tOffsetMs
+            const wordTimings = [];
+            for (const seg of ev.segs) {
+              if (typeof seg?.utf8 !== 'string') continue;
+              const segStart = start + (typeof seg.tOffsetMs === 'number' ? seg.tOffsetMs / 1000 : 0);
+              const segWords = tokenizeSubtitle(seg.utf8).filter((t) => t.type === 'word');
+              for (const w of segWords) {
+                wordTimings.push({ word: w.normalized, start: segStart });
+              }
+            }
+
+            cues.push({
+              id: cues.length,
+              start,
+              end: start + duration,
+              text,
+              wordTimings: wordTimings.length > 0 ? wordTimings : null
+            });
           }
         }
       } catch {
@@ -211,8 +229,16 @@
       ) {
         prev.text = `${prev.text} ${cue.text}`;
         prev.end = Math.max(prev.end, cue.end);
+        if (Array.isArray(prev.wordTimings) && Array.isArray(cue.wordTimings)) {
+          prev.wordTimings = prev.wordTimings.concat(cue.wordTimings);
+        } else {
+          prev.wordTimings = null;
+        }
       } else {
-        merged.push({ ...cue });
+        merged.push({
+          ...cue,
+          wordTimings: Array.isArray(cue.wordTimings) ? [...cue.wordTimings] : null
+        });
       }
     }
 
@@ -225,6 +251,76 @@
     return merged;
   }
 
+  /**
+   * Create a Cloze (fill-in-the-blank) sentence by masking the target word/phrase.
+   */
+  function makeClozeSentence(sentence, targetWord) {
+    const src = String(sentence || '').trim();
+    const word = String(targetWord || '').trim();
+    if (!src || !word) return src;
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const regex = new RegExp(`\\b${escaped}\\b`, 'gi');
+    if (regex.test(src)) {
+      return src.replace(regex, '_____');
+    }
+    // Fallback for phrases or non-ASCII boundaries
+    const loose = new RegExp(escaped, 'gi');
+    return src.replace(loose, '_____');
+  }
+
+  /**
+   * Export vocabulary as Anki-ready UTF-8 TSV (Front: Cloze + Context, Back: Word + Meaning + Link).
+   */
+  function vocabularyToAnkiTsv(items) {
+    const clean = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+    const rows = [];
+    for (const item of items || []) {
+      const cloze = item.contextSentence
+        ? makeClozeSentence(item.contextSentence, item.word)
+        : item.word;
+      const front = item.contextTranslation
+        ? `${cloze}<br><small>${clean(item.contextTranslation)}</small>`
+        : clean(cloze);
+      const link = buildYouTubeTimestampUrl(item.videoId, item.timestamp);
+      const backParts = [
+        `<b>${clean(item.word)}</b>${item.phonetic ? ` <i>${clean(item.phonetic)}</i>` : ''}`,
+        clean(item.translation)
+      ];
+      if (item.definition) backParts.push(clean(item.definition));
+      if (link) backParts.push(`<a href="${link}">YouTube (${formatTimestamp(item.timestamp)})</a>`);
+      rows.push(`${clean(front)}\t${backParts.filter(Boolean).join('<br>')}`);
+    }
+    return `\uFEFF${rows.join('\r\n')}`;
+  }
+
+  /**
+   * Compute next SRS review state (intervals in days: 1 -> 3 -> 7 -> 14 -> mastered).
+   */
+  function computeNextSrs(item, rating) {
+    const now = Date.now();
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const prevLevel = Number(item?.srsLevel) || 0;
+
+    if (rating === 'again') {
+      return {
+        srsLevel: 0,
+        mastered: false,
+        nextReviewAt: new Date(now + 10 * 60 * 1000).toISOString(),
+        lastReviewedAt: new Date(now).toISOString()
+      };
+    }
+
+    const intervals = [1, 3, 7, 14, 30];
+    const nextLevel = Math.min(intervals.length, prevLevel + 1);
+    const days = intervals[Math.min(nextLevel - 1, intervals.length - 1)];
+    return {
+      srsLevel: nextLevel,
+      mastered: nextLevel >= 4,
+      nextReviewAt: new Date(now + days * DAY_MS).toISOString(),
+      lastReviewedAt: new Date(now).toISOString()
+    };
+  }
+
   const api = {
     normalizeSubtitleText,
     tokenizeSubtitle,
@@ -232,7 +328,10 @@
     buildYouTubeTimestampUrl,
     escapeCsvField,
     vocabularyToCsv,
-    parseYouTubeTimedText
+    parseYouTubeTimedText,
+    makeClozeSentence,
+    vocabularyToAnkiTsv,
+    computeNextSrs
   };
 
   if (typeof globalThis !== 'undefined') {

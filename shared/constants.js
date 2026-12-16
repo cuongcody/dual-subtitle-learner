@@ -5,9 +5,20 @@
     targetLang: 'vi',
     fontSize: 'medium', // 'small' | 'medium' | 'large'
     autoPauseOnLookup: true,
+    autoSaveOnLookup: true,
+    blurTranslation: false,
+    shadowingAutoPause: false,
+    karaokeHighlight: true,
     hideNativeCaptions: true,
     showTranslation: true,
-    translationProvider: 'free', // 'free' | 'gemini' | 'claude'
+    subtitleOffsetX: 0,
+    subtitleOffsetY: 0,
+    sourceColor: '#ffffff',
+    targetColor: '#fde047',
+    highlightColor: '#fde047',
+    bgColor: '#0c0e14',
+    bgOpacity: 86,
+    translationProvider: 'microsoft', // 'microsoft' | 'free' | 'chrome_ai' | 'gemini' | 'claude'
     aiScope: 'both', // 'both' | 'lookup_only'
     geminiApiKey: '',
     geminiModel: 'gemini-3.8-flash',
@@ -17,11 +28,25 @@
     claudeCustomModel: ''
   };
 
-  const TRANSLATION_PROVIDERS = [
-    { code: 'free', label: 'Free (Context-Aware Google Translate)' },
-    { code: 'gemini', label: 'Gemini AI (Google API Key)' },
-    { code: 'claude', label: 'Claude AI (Anthropic API Key)' }
+  const TRANSLATION_PROVIDER_GROUPS = [
+    {
+      label: 'Free (No API Key)',
+      options: [
+        { code: 'microsoft', label: 'Microsoft Translate (Natural — Recommended)' },
+        { code: 'free', label: 'Google Translate (Context-Aware)' },
+        { code: 'chrome_ai', label: 'Chrome Built-in Translator (Offline)' }
+      ]
+    },
+    {
+      label: 'AI with Your API Key',
+      options: [
+        { code: 'gemini', label: 'Gemini AI (Google API Key)' },
+        { code: 'claude', label: 'Claude AI (Anthropic API Key)' }
+      ]
+    }
   ];
+
+  const TRANSLATION_PROVIDERS = TRANSLATION_PROVIDER_GROUPS.flatMap((g) => g.options);
 
   const AI_SCOPES = [
     { code: 'both', label: 'Subtitles + Word Lookup (Full AI)' },
@@ -90,6 +115,7 @@
 
   const api = {
     DEFAULT_SETTINGS,
+    TRANSLATION_PROVIDER_GROUPS,
     TRANSLATION_PROVIDERS,
     AI_SCOPES,
     GEMINI_MODELS,

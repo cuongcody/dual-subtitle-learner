@@ -4,9 +4,20 @@ const DEFAULT_SETTINGS = {
   targetLang: 'vi',
   fontSize: 'medium',
   autoPauseOnLookup: true,
+  autoSaveOnLookup: true,
+  blurTranslation: false,
+  shadowingAutoPause: false,
+  karaokeHighlight: true,
   hideNativeCaptions: true,
   showTranslation: true,
-  translationProvider: 'free',
+  subtitleOffsetX: 0,
+  subtitleOffsetY: 0,
+  sourceColor: '#ffffff',
+  targetColor: '#fde047',
+  highlightColor: '#fde047',
+  bgColor: '#0c0e14',
+  bgOpacity: 86,
+  translationProvider: 'microsoft',
   aiScope: 'both',
   geminiApiKey: '',
   geminiModel: 'gemini-3.8-flash',
@@ -88,6 +99,112 @@ function extractJsonObject(rawText) {
     return JSON.parse(candidate.slice(start, end + 1));
   } catch {
     return null;
+  }
+}
+
+function mapMicrosoftLang(code) {
+  if (!code || code === 'auto') return '';
+  if (code === 'zh-CN') return 'zh-Hans';
+  if (code === 'zh-TW') return 'zh-Hant';
+  return code;
+}
+
+async function getMicrosoftAuthToken() {
+  try {
+    const cached = await chrome.storage.session?.get('dsl_ms_token');
+    const entry = cached?.dsl_ms_token;
+    if (entry?.token && entry.expiresAt > Date.now()) {
+      return entry.token;
+    }
+  } catch {
+    // Ignore session storage errors
+  }
+
+  const res = await fetch('https://edge.microsoft.com/translate/auth');
+  if (!res.ok) throw new Error(`Microsoft auth HTTP ${res.status}`);
+  const token = (await res.text()).trim();
+  if (!token) throw new Error('Empty Microsoft auth token');
+
+  try {
+    await chrome.storage.session?.set({
+      dsl_ms_token: { token, expiresAt: Date.now() + 7 * 60 * 1000 }
+    });
+  } catch {
+    // Ignore
+  }
+  return token;
+}
+
+/**
+ * Translate an array of sentences using Microsoft Edge Translate (free, no API key).
+ * Returns an exact 1:1 array of translated strings.
+ */
+async function translateMicrosoftArray(texts, sourceLang = 'auto', targetLang = 'vi') {
+  const token = await getMicrosoftAuthToken();
+  const to = mapMicrosoftLang(targetLang) || 'vi';
+  const from = mapMicrosoftLang(sourceLang);
+  const url = new URL('https://api-edge.cognitive.microsofttranslator.com/translate');
+  url.searchParams.set('api-version', '3.0');
+  url.searchParams.set('to', to);
+  if (from) url.searchParams.set('from', from);
+
+  const res = await fetch(url.toString(), {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(texts.map((Text) => ({ Text })))
+  });
+
+  if (!res.ok) {
+    throw new Error(`Microsoft Translate HTTP ${res.status}`);
+  }
+
+  const data = await res.json();
+  if (!Array.isArray(data)) throw new Error('Invalid Microsoft response');
+  return data.map((item) => item?.translations?.[0]?.text?.trim() || '');
+}
+
+function mapChromeAiLang(code) {
+  if (!code || code === 'auto') return 'en';
+  if (code === 'zh-CN' || code === 'zh-TW') return 'zh';
+  return code;
+}
+
+/**
+ * Translate an array of sentences offline using Chrome's Built-in Translator API (Chrome 138+).
+ */
+async function translateChromeAiArray(texts, sourceLang = 'auto', targetLang = 'vi') {
+  if (typeof globalThis.Translator === 'undefined') {
+    throw new Error('Chrome Built-in Translator API is not available in this browser.');
+  }
+  const sourceLanguage = mapChromeAiLang(sourceLang);
+  const targetLanguage = mapChromeAiLang(targetLang);
+  if (sourceLanguage === targetLanguage) {
+    return texts;
+  }
+
+  const availability = await globalThis.Translator.availability({
+    sourceLanguage,
+    targetLanguage
+  });
+  if (availability === 'unavailable') {
+    throw new Error(`Language pair ${sourceLanguage} → ${targetLanguage} is unavailable offline.`);
+  }
+
+  const translator = await globalThis.Translator.create({
+    sourceLanguage,
+    targetLanguage
+  });
+  try {
+    const out = [];
+    for (const t of texts) {
+      out.push(String(await translator.translate(t)).trim());
+    }
+    return out;
+  } finally {
+    translator.destroy?.();
   }
 }
 
@@ -276,11 +393,26 @@ async function translateSubtitle(payload) {
   const targetLang = payload?.targetLang || settings.targetLang || 'vi';
   const previousLines = Array.isArray(payload?.previousLines) ? payload.previousLines : [];
   const videoTitle = String(payload?.videoTitle || '').trim();
-  const provider = settings.translationProvider || 'free';
+  const provider = settings.translationProvider || 'microsoft';
   const useAiForSubtitles = (settings.aiScope || 'both') === 'both';
   const forceProvider = payload?.forceProvider || '';
 
   if (forceProvider === 'free') {
+    if (provider === 'microsoft') {
+      try {
+        const [tr] = await translateMicrosoftArray([cleanCaptionForFreeTranslate(text)], sourceLang, targetLang);
+        if (tr) return { translatedText: tr, detectedLang: sourceLang, provider: 'microsoft', isAi: false };
+      } catch (err) {
+        console.warn('[DSL] Microsoft single failed, falling back to Google:', err?.message);
+      }
+    } else if (provider === 'chrome_ai') {
+      try {
+        const [tr] = await translateChromeAiArray([cleanCaptionForFreeTranslate(text)], sourceLang, targetLang);
+        if (tr) return { translatedText: tr, detectedLang: sourceLang, provider: 'chrome_ai', isAi: false };
+      } catch (err) {
+        console.warn('[DSL] Chrome AI single failed, falling back to Google:', err?.message);
+      }
+    }
     const res = await translateFreeWithContext(text, sourceLang, targetLang, previousLines);
     return { ...res, isAi: false };
   }
@@ -319,6 +451,22 @@ async function translateSubtitle(payload) {
 
   if (forceProvider === 'ai') {
     return { translatedText: '', provider: 'free', isAi: false };
+  }
+
+  if (provider === 'microsoft') {
+    try {
+      const [tr] = await translateMicrosoftArray([cleanCaptionForFreeTranslate(text)], sourceLang, targetLang);
+      if (tr) return { translatedText: tr, detectedLang: sourceLang, provider: 'microsoft', isAi: false };
+    } catch (err) {
+      console.warn('[DSL] Microsoft failed, falling back to Google:', err?.message);
+    }
+  } else if (provider === 'chrome_ai') {
+    try {
+      const [tr] = await translateChromeAiArray([cleanCaptionForFreeTranslate(text)], sourceLang, targetLang);
+      if (tr) return { translatedText: tr, detectedLang: sourceLang, provider: 'chrome_ai', isAi: false };
+    } catch (err) {
+      console.warn('[DSL] Chrome AI failed, falling back to Google:', err?.message);
+    }
   }
 
   const res = await translateFreeWithContext(text, sourceLang, targetLang, previousLines);
@@ -379,16 +527,7 @@ function splitTranslatedAcrossCues(translatedSentence, groupCues) {
   return parts;
 }
 
-/**
- * Context-aware Free batch translation:
- * Groups consecutive incomplete fragments into complete sentences BEFORE sending to Google Translate
- * so pronouns, idioms, and grammar translate naturally, then maps back to each cue's timestamp.
- */
-async function translateBatchFree(cues, sourceLang, targetLang) {
-  const map = {};
-  if (!cues.length) return map;
-
-  // Group fragmented cues into complete sentences (up to 3 cues per merged sentence)
+function groupCuesIntoSentences(cues) {
   const sentenceGroups = [];
   let currentGroup = [];
   for (const cue of cues) {
@@ -404,42 +543,106 @@ async function translateBatchFree(cues, sourceLang, targetLang) {
   if (currentGroup.length > 0) {
     sentenceGroups.push(currentGroup);
   }
+  return sentenceGroups;
+}
+
+async function translateBatchMicrosoft(cues, sourceLang, targetLang) {
+  const map = {};
+  if (!cues.length) return map;
+  const sentenceGroups = groupCuesIntoSentences(cues);
+  const mergedSentences = sentenceGroups.map((grp) =>
+    cleanCaptionForFreeTranslate(grp.map((c) => c.text).join(' '))
+  );
+  const translated = await translateMicrosoftArray(mergedSentences, sourceLang, targetLang);
+  for (let g = 0; g < sentenceGroups.length; g++) {
+    const tr = String(translated[g] || '').trim();
+    if (!tr) continue;
+    const splitParts = splitTranslatedAcrossCues(tr, sentenceGroups[g]);
+    for (let i = 0; i < sentenceGroups[g].length; i++) {
+      map[String(sentenceGroups[g][i].id)] = splitParts[i] || tr;
+    }
+  }
+  return map;
+}
+
+async function translateBatchChromeAi(cues, sourceLang, targetLang) {
+  const map = {};
+  if (!cues.length) return map;
+  const sentenceGroups = groupCuesIntoSentences(cues);
+  const mergedSentences = sentenceGroups.map((grp) =>
+    cleanCaptionForFreeTranslate(grp.map((c) => c.text).join(' '))
+  );
+  const translated = await translateChromeAiArray(mergedSentences, sourceLang, targetLang);
+  for (let g = 0; g < sentenceGroups.length; g++) {
+    const tr = String(translated[g] || '').trim();
+    if (!tr) continue;
+    const splitParts = splitTranslatedAcrossCues(tr, sentenceGroups[g]);
+    for (let i = 0; i < sentenceGroups[g].length; i++) {
+      map[String(sentenceGroups[g][i].id)] = splitParts[i] || tr;
+    }
+  }
+  return map;
+}
+
+/**
+ * Context-aware Free batch translation:
+ * Groups consecutive incomplete fragments into complete sentences BEFORE sending to Google Translate
+ * so pronouns, idioms, and grammar translate naturally, then maps back to each cue's timestamp.
+ */
+async function translateBatchFree(cues, sourceLang, targetLang) {
+  const map = {};
+  if (!cues.length) return map;
+
+  const sentenceGroups = groupCuesIntoSentences(cues);
 
   const mergedSentences = sentenceGroups.map((grp) =>
     cleanCaptionForFreeTranslate(grp.map((c) => c.text).join(' '))
   );
 
-  // Send all merged sentences in ONE request separated by newline
-  const joined = mergedSentences.join('\n');
+  // Send all merged sentences in ONE request with resilient [[idx]] markers so extra newlines never misalign
+  const markedInput = mergedSentences.map((s, g) => `[[${g}]] ${s}`).join('\n');
   try {
-    const res = await translateGoogleRaw(joined, sourceLang, targetLang);
-    const translatedLines = res.translatedText.split('\n').map((l) => l.trim());
-    if (translatedLines.length === sentenceGroups.length) {
-      for (let g = 0; g < sentenceGroups.length; g++) {
-        const splitParts = splitTranslatedAcrossCues(translatedLines[g], sentenceGroups[g]);
+    const res = await translateGoogleRaw(markedInput, sourceLang, targetLang);
+    const regex = /\[\[\s*(\d+)\s*\]\]\s*([\s\S]*?)(?=\[\[\s*\d+\s*\]\]|$)/g;
+    let match;
+    while ((match = regex.exec(res.translatedText)) !== null) {
+      const g = Number(match[1]);
+      const tr = match[2].replace(/\s+/g, ' ').trim();
+      if (g >= 0 && g < sentenceGroups.length && tr) {
+        const splitParts = splitTranslatedAcrossCues(tr, sentenceGroups[g]);
         for (let i = 0; i < sentenceGroups[g].length; i++) {
-          map[String(sentenceGroups[g][i].id)] = splitParts[i] || translatedLines[g];
+          map[String(sentenceGroups[g][i].id)] = splitParts[i] || tr;
         }
       }
-      return map;
     }
   } catch {
-    // Fall back to per-group translation
+    // Fall through to gentle sequential fallback for missing groups
   }
 
-  await Promise.all(
-    sentenceGroups.map(async (grp, g) => {
-      try {
-        const r = await translateGoogleRaw(mergedSentences[g], sourceLang, targetLang);
-        const splitParts = splitTranslatedAcrossCues(r.translatedText, grp);
-        for (let i = 0; i < grp.length; i++) {
-          map[String(grp[i].id)] = splitParts[i] || r.translatedText;
+  // Gently fill any remaining missing groups (2 at a time to avoid Google 429 rate limits)
+  const missingGroups = [];
+  for (let g = 0; g < sentenceGroups.length; g++) {
+    const anyMissing = sentenceGroups[g].some((c) => !map[String(c.id)]);
+    if (anyMissing) missingGroups.push(g);
+  }
+
+  for (let i = 0; i < missingGroups.length; i += 2) {
+    const slice = missingGroups.slice(i, i + 2);
+    await Promise.all(
+      slice.map(async (g) => {
+        try {
+          const r = await translateGoogleRaw(mergedSentences[g], sourceLang, targetLang);
+          const tr = r.translatedText.replace(/\s+/g, ' ').trim();
+          const splitParts = splitTranslatedAcrossCues(tr, sentenceGroups[g]);
+          for (let k = 0; k < sentenceGroups[g].length; k++) {
+            map[String(sentenceGroups[g][k].id)] = splitParts[k] || tr;
+          }
+        } catch {
+          // Leave missing so caller can retry on-demand
         }
-      } catch {
-        for (const c of grp) map[String(c.id)] = '';
-      }
-    })
-  );
+      })
+    );
+  }
   return map;
 }
 
@@ -454,7 +657,7 @@ async function translateBatch(payload) {
   const sourceLang = payload?.sourceLang || settings.sourceLang || 'auto';
   const targetLang = payload?.targetLang || settings.targetLang || 'vi';
   const videoTitle = String(payload?.videoTitle || '').trim();
-  const provider = settings.translationProvider || 'free';
+  const provider = settings.translationProvider || 'microsoft';
   const useAiForSubtitles = (settings.aiScope || 'both') === 'both';
 
   if (useAiForSubtitles && provider === 'gemini' && settings.geminiApiKey?.trim()) {
@@ -514,6 +717,26 @@ async function translateBatch(payload) {
     }
   }
 
+  if (provider === 'microsoft') {
+    try {
+      const translations = await translateBatchMicrosoft(cues, sourceLang, targetLang);
+      if (Object.keys(translations).length > 0) {
+        return { translations, isAi: false, provider: 'microsoft' };
+      }
+    } catch (err) {
+      console.warn('[DSL] Microsoft batch failed, falling back to Google:', err?.message);
+    }
+  } else if (provider === 'chrome_ai') {
+    try {
+      const translations = await translateBatchChromeAi(cues, sourceLang, targetLang);
+      if (Object.keys(translations).length > 0) {
+        return { translations, isAi: false, provider: 'chrome_ai' };
+      }
+    } catch (err) {
+      console.warn('[DSL] Chrome AI batch failed, falling back to Google:', err?.message);
+    }
+  }
+
   const translations = await translateBatchFree(cues, sourceLang, targetLang);
   return { translations, isAi: false, provider: 'free' };
 }
@@ -522,7 +745,7 @@ async function translateBatch(payload) {
  * Ask Gemini or Claude to explain a clicked word/idiom in its exact sentence context.
  */
 async function fetchAiWordContext({ word, contextSentence, previousLines = [], videoTitle = '', targetLang, settings }) {
-  const provider = settings.translationProvider || 'free';
+  const provider = settings.translationProvider || 'microsoft';
   if (provider === 'free' || !contextSentence) return null;
 
   const targetName = getLangName(targetLang);
@@ -739,6 +962,14 @@ async function testProvider({ provider, apiKey, model, targetLang = 'vi' }) {
   if (provider === 'free') {
     const res = await translateGoogleRaw('Stay hungry, stay foolish.', 'en', targetLang);
     return { provider: 'free', sample: res.translatedText };
+  }
+  if (provider === 'microsoft') {
+    const [sample] = await translateMicrosoftArray(['Stay hungry, stay foolish.'], 'en', targetLang);
+    return { provider: 'microsoft', sample };
+  }
+  if (provider === 'chrome_ai') {
+    const [sample] = await translateChromeAiArray(['Stay hungry, stay foolish.'], 'en', targetLang);
+    return { provider: 'chrome_ai', sample };
   }
   if (!key) {
     throw new Error('Please enter an API key first.');

@@ -104,7 +104,14 @@ assert.ok(csv.includes('"How to Build ""Mental"" Strength"'), 'CSV should escape
 // 7. Unit test parseYouTubeTimedText (JSON3 + XML)
 const json3Sample = JSON.stringify({
   events: [
-    { tStartMs: 1000, dDurationMs: 2500, segs: [{ utf8: 'Hello ' }, { utf8: 'world!' }] },
+    {
+      tStartMs: 1000,
+      dDurationMs: 2500,
+      segs: [
+        { utf8: 'Hello ' },
+        { utf8: 'world!', tOffsetMs: 650 }
+      ]
+    },
     { tStartMs: 3600, dDurationMs: 2000, segs: [{ utf8: 'Second line' }] }
   ]
 });
@@ -112,10 +119,46 @@ const parsedJson3 = textUtils.parseYouTubeTimedText(json3Sample);
 assert.equal(parsedJson3.length, 2);
 assert.equal(parsedJson3[0].text, 'Hello world!');
 assert.equal(parsedJson3[0].start, 1);
+assert.equal(parsedJson3[0].wordTimings.length, 2);
+assert.equal(parsedJson3[0].wordTimings[1].start, 1.65);
 
 const xmlSample = '<timedtext format="3"><body><p t="2000" d="1500">It&#39;s &amp; working</p></body></timedtext>';
 const parsedXml = textUtils.parseYouTubeTimedText(xmlSample);
 assert.equal(parsedXml.length, 1);
 assert.equal(parsedXml[0].text, "It's & working");
+
+// 8. Unit test Cloze sentence, Anki TSV & SRS scheduler
+assert.equal(
+  textUtils.makeClozeSentence('She stayed resilient in tough times.', 'resilient'),
+  'She stayed _____ in tough times.'
+);
+assert.equal(
+  textUtils.makeClozeSentence("Don't take it for granted.", 'take it for granted'),
+  "Don't _____."
+);
+
+const tsv = textUtils.vocabularyToAnkiTsv([
+  {
+    word: 'resilient',
+    phonetic: '/rɪˈzɪl.jənt/',
+    translation: 'kiên cường',
+    contextSentence: 'She stayed resilient.',
+    contextTranslation: 'Cô ấy vẫn kiên cường.',
+    videoId: 'abc123',
+    timestamp: 42
+  }
+]);
+assert.ok(tsv.startsWith('\uFEFFShe stayed _____.'), 'Anki TSV should start with BOM + Cloze front');
+assert.ok(tsv.includes('\t<b>resilient</b>'), 'Anki TSV should separate front/back with tab');
+
+const srs1 = textUtils.computeNextSrs({ srsLevel: 0 }, 'good');
+assert.equal(srs1.srsLevel, 1);
+assert.equal(srs1.mastered, false);
+const srs4 = textUtils.computeNextSrs({ srsLevel: 3 }, 'good');
+assert.equal(srs4.srsLevel, 4);
+assert.equal(srs4.mastered, true);
+const srsAgain = textUtils.computeNextSrs({ srsLevel: 2 }, 'again');
+assert.equal(srsAgain.srsLevel, 0);
+assert.equal(srsAgain.mastered, false);
 
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');

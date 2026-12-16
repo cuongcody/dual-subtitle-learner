@@ -27,7 +27,10 @@
       Settings
     </button>
     <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="vocab">
-      Vocabulary <span id="vocab-count" class="badge">0</span>
+      Vocab <span id="vocab-count" class="badge">0</span>
+    </button>
+    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="review">
+      Review <span id="due-count" class="badge">0</span>
     </button>
   </nav>
 
@@ -45,8 +48,21 @@
       </div>
 
       <div class="field">
-        <label for="translation-provider">Translation engine (Context-aware)</label>
+        <label for="translation-provider">Translation engine</label>
         <select id="translation-provider"></select>
+      </div>
+
+      <div id="free-config-chrome-ai" class="ai-config-card" hidden>
+        <div class="field">
+          <label>Chrome Built-in Translator (100% Offline, Free)</label>
+          <div class="key-row">
+            <span id="chrome-ai-note" class="test-status" style="margin:0;color:var(--text-muted);flex:1;">
+              Runs locally on Chrome 138+ without API keys. Falls back to Google Translate if unavailable.
+            </span>
+            <button type="button" id="btn-test-chrome-ai" class="btn-secondary">Test</button>
+          </div>
+        </div>
+        <p id="chrome-ai-test-status" class="test-status" hidden></p>
       </div>
 
       <div id="ai-scope-wrap" class="field" hidden>
@@ -101,10 +117,53 @@
         </select>
       </div>
 
+      <details class="appearance-card">
+        <summary>Subtitle colors &amp; background opacity</summary>
+        <div class="color-grid">
+          <label class="color-item">
+            <span>Source text</span>
+            <input type="color" id="color-source" />
+          </label>
+          <label class="color-item">
+            <span>Translation</span>
+            <input type="color" id="color-target" />
+          </label>
+          <label class="color-item">
+            <span>Karaoke active</span>
+            <input type="color" id="color-highlight" />
+          </label>
+          <label class="color-item">
+            <span>Background</span>
+            <input type="color" id="color-bg" />
+          </label>
+        </div>
+        <div class="opacity-row">
+          <label for="bg-opacity">Background opacity: <strong id="bg-opacity-val">86%</strong></label>
+          <input type="range" id="bg-opacity" min="0" max="100" step="2" />
+        </div>
+        <button type="button" id="btn-reset-colors" class="btn-secondary full-width">Reset Default Colors</button>
+      </details>
+
       <div class="toggle-list">
         <label class="toggle-row">
           <span>Show translated subtitle line</span>
           <input type="checkbox" id="toggle-show-translation" />
+        </label>
+        <label class="toggle-row">
+          <span>Auto-save looked-up words to Vocab</span>
+          <input type="checkbox" id="toggle-autosave" />
+        </label>
+        <label class="toggle-row">
+          <span>Karaoke highlight (sync with speech)</span>
+          <input type="checkbox" id="toggle-karaoke" />
+        </label>
+        <label class="toggle-row">
+          <span>Blur translation (hover or press V)</span>
+          <input type="checkbox" id="toggle-blur" />
+        </label>
+        <label class="toggle-row">
+          <span>Shadowing: auto-pause after each line</span>
+          <input type="checkbox" id="toggle-shadowing" />
         </label>
         <label class="toggle-row">
           <span>Auto-pause video on word lookup</span>
@@ -117,17 +176,24 @@
       </div>
 
       <div class="guide-card">
-        <h2>Quick Start</h2>
-        <ol>
-          <li>Open any YouTube video and turn on captions (<strong>CC</strong>).</li>
-          <li>Dual subtitles will appear automatically on the player.</li>
-          <li>Click any word to inspect its meaning in context and save it.</li>
-        </ol>
+        <h2>Shortcuts &amp; Tips</h2>
+        <ul>
+          <li><strong>A / S / D</strong>: Previous / Repeat / Next subtitle line</li>
+          <li><strong>V</strong>: Reveal blurred translation line</li>
+          <li><strong>Shift + Click</strong> or drag-select: Look up full phrases &amp; idioms</li>
+          <li><strong>Drag ⋮⋮</strong> on subtitle box to reposition (double-click to reset)</li>
+        </ul>
       </div>
     </section>
 
     <!-- Vocabulary Tab -->
     <section id="panel-vocab" class="panel" role="tabpanel" hidden>
+      <div class="stats-bar">
+        <div class="stat-chip"><strong id="stat-total">0</strong> Saved</div>
+        <div class="stat-chip"><strong id="stat-today">0</strong> Today</div>
+        <div class="stat-chip"><strong id="stat-mastered">0</strong> Mastered</div>
+      </div>
+
       <div class="vocab-toolbar">
         <input
           type="search"
@@ -135,9 +201,8 @@
           placeholder="Search words, meanings, sentences…"
           aria-label="Search vocabulary"
         />
-        <button type="button" id="btn-export-csv" class="btn-secondary" title="Export vocabulary to CSV">
-          Export CSV
-        </button>
+        <button type="button" id="btn-export-csv" class="btn-secondary" title="Export CSV">CSV</button>
+        <button type="button" id="btn-export-anki" class="btn-secondary" title="Export Anki TSV flashcards">Anki</button>
       </div>
 
       <div class="filter-pills" role="group" aria-label="Filter vocabulary">
@@ -150,8 +215,46 @@
       <div id="vocab-empty" class="empty-state" hidden>
         <p class="empty-title">No saved words yet</p>
         <p class="empty-desc">
-          While watching YouTube, click any word in the subtitles to look it up and save it here.
+          Click any word (or highlight a phrase) in YouTube subtitles — it will auto-save here!
         </p>
+      </div>
+    </section>
+
+    <!-- Flashcard Review Tab -->
+    <section id="panel-review" class="panel" role="tabpanel" hidden>
+      <div id="review-card-wrap" class="review-card" hidden>
+        <div class="review-meta">
+          <span id="review-progress">1 / 1</span>
+          <button type="button" id="btn-review-speak" class="mini-btn" title="Pronounce">🔊 Listen</button>
+        </div>
+
+        <div id="review-cloze" class="review-cloze"></div>
+        <div id="review-hint" class="review-hint"></div>
+
+        <div id="review-answer" class="review-answer" hidden>
+          <div class="review-answer-word">
+            <span id="review-word"></span>
+            <span id="review-phonetic" class="vocab-phonetic"></span>
+          </div>
+          <div id="review-meaning" class="vocab-meaning"></div>
+          <div id="review-full-sentence" class="review-full-sentence"></div>
+        </div>
+
+        <div class="review-actions">
+          <button type="button" id="btn-show-answer" class="btn-primary full-width">Show Answer</button>
+          <div id="review-rate-row" class="rate-row" hidden>
+            <button type="button" id="btn-rate-again" class="btn-rate is-again">Again (10m)</button>
+            <button type="button" id="btn-rate-good" class="btn-rate is-good">Good ✓</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="review-empty" class="empty-state" hidden>
+        <p id="review-empty-title" class="empty-title">All caught up!</p>
+        <p id="review-empty-desc" class="empty-desc">
+          No words due for review right now. Watch a YouTube video and click words to build your deck.
+        </p>
+        <button type="button" id="btn-practice-all" class="btn-secondary" hidden>Practice All Words</button>
       </div>
     </section>
   </main>

@@ -23,6 +23,7 @@
     sourceLineEl: null,
     targetLineEl: null,
     popoverEl: null,
+    toastEl: null,
     progressEl: null,
     progressRingEl: null,
     progressTextEl: null,
@@ -35,6 +36,12 @@
     currentSourceText: '',
     currentTranslatedText: '',
     currentTranslationIsAi: false,
+    blurRevealed: false,
+    shadowPausedCueId: -1,
+    lastClickedWordIdx: -1,
+    renderedWordSlots: [], // [{ btn, start, end }] for zero-rebuild karaoke highlight
+    lastActiveWordIdx: -1,
+    toastTimer: null,
     recentLines: [], // rolling buffer of previous finalized subtitle lines
     timelineVideoId: '',
     timelineCues: [], // full captured video cues: [{ id, start, end, text }]
@@ -273,33 +280,91 @@
     }
 
     .dsl-subtitle-box {
+      position: relative;
       pointer-events: auto;
-      background: rgba(12, 14, 20, 0.86);
-      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: var(--dsl-bg-rgba, rgba(12, 14, 20, 0.86));
+      border: 1px solid var(--dsl-border-rgba, rgba(255, 255, 255, 0.14));
       border-radius: 10px;
-      padding: 8px 16px 10px;
+      padding: 8px 16px 10px 24px;
       text-align: center;
-      box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+      box-shadow: var(--dsl-box-shadow, 0 6px 20px rgba(0, 0, 0, 0.45));
       user-select: text;
       max-width: 100%;
       contain: layout style;
     }
 
+    .dsl-drag-handle {
+      position: absolute;
+      left: 5px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 14px;
+      height: 28px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      color: rgba(255, 255, 255, 0.25);
+      font-size: 12px;
+      letter-spacing: -1px;
+      cursor: grab;
+      user-select: none;
+      border-radius: 4px;
+      transition: color 0.15s ease, background-color 0.15s ease;
+    }
+
+    .dsl-subtitle-box:hover .dsl-drag-handle {
+      color: rgba(255, 255, 255, 0.65);
+    }
+
+    .dsl-drag-handle:active {
+      cursor: grabbing;
+      color: #fde047;
+    }
+
+    .dsl-toast {
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid rgba(165, 180, 252, 0.4);
+      color: #e0e7ff;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      opacity: 0;
+      transform: translateY(4px);
+      transition: opacity 0.15s ease, transform 0.15s ease;
+    }
+
+    .dsl-toast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .dsl-target-line.is-blurred {
+      filter: blur(6px);
+      cursor: pointer;
+      transition: filter 0.16s ease;
+    }
+
+    .dsl-target-line.is-blurred:hover {
+      filter: blur(0);
+    }
+
     .dsl-source-line {
-      color: #ffffff;
+      color: var(--dsl-source-color, #ffffff);
       font-weight: 600;
       line-height: 1.42;
-      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
       letter-spacing: 0.01em;
       word-wrap: break-word;
     }
 
     .dsl-target-line {
       margin-top: 4px;
-      color: #fde047;
+      color: var(--dsl-target-color, #fde047);
       font-weight: 500;
       line-height: 1.38;
-      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+      text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
       word-wrap: break-word;
     }
 
@@ -408,6 +473,23 @@
       text-decoration-color: #34d399;
       text-decoration-thickness: 2px;
       text-underline-offset: 4px;
+    }
+
+    /* Karaoke word-by-word highlight synced with speaker */
+    .dsl-source-line.is-karaoke .dsl-word {
+      opacity: 0.62;
+    }
+
+    .dsl-source-line.is-karaoke .dsl-word.is-spoken {
+      opacity: 1;
+      color: var(--dsl-source-color, #ffffff);
+    }
+
+    .dsl-source-line.is-karaoke .dsl-word.is-speaking {
+      opacity: 1;
+      color: var(--dsl-highlight-color, #fde047);
+      background: var(--dsl-highlight-bg, rgba(253, 224, 71, 0.22));
+      border-radius: 5px;
     }
 
     /* Word Lookup Popover */
@@ -782,14 +864,31 @@
     const box = document.createElement('div');
     box.className = 'dsl-subtitle-box';
 
+    const dragHandle = document.createElement('div');
+    dragHandle.className = 'dsl-drag-handle';
+    dragHandle.textContent = '⋮⋮';
+    dragHandle.title = 'Drag to move subtitles (Double-click to reset)';
+    setupSubtitleDrag(dragHandle, stage);
+
     const sourceLine = document.createElement('div');
     sourceLine.className = 'dsl-source-line';
+    sourceLine.addEventListener('mouseup', () => handlePhraseSelection(sourceLine));
 
     const targetLine = document.createElement('div');
     targetLine.className = 'dsl-target-line';
+    targetLine.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.settings.blurTranslation) {
+        state.blurRevealed = !state.blurRevealed;
+        scheduleRender();
+      }
+    });
 
-    box.append(sourceLine, targetLine);
-    stage.appendChild(box);
+    const toast = document.createElement('div');
+    toast.className = 'dsl-toast';
+
+    box.append(dragHandle, sourceLine, targetLine);
+    stage.append(toast, box);
 
     const popover = document.createElement('div');
     popover.className = 'dsl-popover';
@@ -903,13 +1002,140 @@
     state.progressTooltipMetaEl = ttMeta;
     state.progressTooltipHintEl = ttHint;
     state.overlayRoot = stage;
+    state.toastEl = toast;
     state.sourceLineEl = sourceLine;
     state.targetLineEl = targetLine;
     state.popoverEl = popover;
 
+    applySubtitleOffset();
+    applySubtitleAppearance();
     syncControlsVisibility();
     syncPlayerToggleButton();
     updateTranslationProgressUI();
+  }
+
+  function hexToRgb(hex, fallback = [12, 14, 20]) {
+    const clean = String(hex || '').replace('#', '').trim();
+    if (/^[0-9a-f]{6}$/i.test(clean)) {
+      return [
+        parseInt(clean.slice(0, 2), 16),
+        parseInt(clean.slice(2, 4), 16),
+        parseInt(clean.slice(4, 6), 16)
+      ];
+    }
+    return fallback;
+  }
+
+  function applySubtitleAppearance() {
+    if (!state.overlayRoot) return;
+    const srcColor = state.settings.sourceColor || '#ffffff';
+    const tgtColor = state.settings.targetColor || '#fde047';
+    const hiColor = state.settings.highlightColor || '#fde047';
+    const bgHex = state.settings.bgColor || '#0c0e14';
+    const opacityPct = Math.max(0, Math.min(100, Number(state.settings.bgOpacity ?? 86)));
+    const alpha = +(opacityPct / 100).toFixed(2);
+
+    const [br, bg, bb] = hexToRgb(bgHex, [12, 14, 20]);
+    const [hr, hg, hb] = hexToRgb(hiColor, [253, 224, 71]);
+
+    state.overlayRoot.style.setProperty('--dsl-source-color', srcColor);
+    state.overlayRoot.style.setProperty('--dsl-target-color', tgtColor);
+    state.overlayRoot.style.setProperty('--dsl-highlight-color', hiColor);
+    state.overlayRoot.style.setProperty('--dsl-highlight-bg', `rgba(${hr}, ${hg}, ${hb}, 0.22)`);
+    state.overlayRoot.style.setProperty('--dsl-bg-rgba', `rgba(${br}, ${bg}, ${bb}, ${alpha})`);
+    state.overlayRoot.style.setProperty(
+      '--dsl-border-rgba',
+      alpha > 0.05 ? `rgba(255, 255, 255, ${(alpha * 0.16).toFixed(2)})` : 'transparent'
+    );
+    state.overlayRoot.style.setProperty(
+      '--dsl-box-shadow',
+      alpha > 0.05 ? `0 6px 20px rgba(0, 0, 0, ${(alpha * 0.5).toFixed(2)})` : 'none'
+    );
+  }
+
+  function applySubtitleOffset() {
+    if (!state.overlayRoot) return;
+    const ox = Number(state.settings.subtitleOffsetX) || 0;
+    const oy = Number(state.settings.subtitleOffsetY) || 0;
+    if (ox === 0 && oy === 0) {
+      state.overlayRoot.style.transform = '';
+    } else {
+      state.overlayRoot.style.transform = `translate(calc(-50% + ${ox}px), ${oy}px)`;
+    }
+  }
+
+  function setupSubtitleDrag(handleEl, stageEl) {
+    let dragging = false;
+    let startX = 0;
+    let startY = 0;
+    let origOx = 0;
+    let origOy = 0;
+
+    handleEl.addEventListener('dblclick', async (event) => {
+      event.stopPropagation();
+      state.settings.subtitleOffsetX = 0;
+      state.settings.subtitleOffsetY = 0;
+      applySubtitleOffset();
+      showToast('Subtitle position reset');
+      try {
+        await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: state.settings });
+      } catch {
+        // Ignore
+      }
+    });
+
+    handleEl.addEventListener('pointerdown', (event) => {
+      event.stopPropagation();
+      event.preventDefault();
+      dragging = true;
+      startX = event.clientX;
+      startY = event.clientY;
+      origOx = Number(state.settings.subtitleOffsetX) || 0;
+      origOy = Number(state.settings.subtitleOffsetY) || 0;
+      handleEl.setPointerCapture?.(event.pointerId);
+    });
+
+    handleEl.addEventListener('pointermove', (event) => {
+      if (!dragging) return;
+      const dx = Math.round(event.clientX - startX);
+      const dy = Math.round(event.clientY - startY);
+      state.settings.subtitleOffsetX = Math.max(-500, Math.min(500, origOx + dx));
+      state.settings.subtitleOffsetY = Math.max(-420, Math.min(120, origOy + dy));
+      stageEl.style.transform = `translate(calc(-50% + ${state.settings.subtitleOffsetX}px), ${state.settings.subtitleOffsetY}px)`;
+    });
+
+    const finishDrag = async () => {
+      if (!dragging) return;
+      dragging = false;
+      try {
+        await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: state.settings });
+      } catch {
+        // Ignore
+      }
+    };
+
+    handleEl.addEventListener('pointerup', finishDrag);
+    handleEl.addEventListener('pointercancel', finishDrag);
+  }
+
+  function showToast(message) {
+    if (!state.toastEl) return;
+    state.toastEl.textContent = message;
+    state.toastEl.classList.add('is-visible');
+    clearTimeout(state.toastTimer);
+    state.toastTimer = setTimeout(() => {
+      state.toastEl?.classList.remove('is-visible');
+    }, 1500);
+  }
+
+  function handlePhraseSelection(sourceLineEl) {
+    const sel = state.shadowRoot?.getSelection?.() || window.getSelection();
+    const raw = String(sel?.toString?.() || '').replace(/\s+/g, ' ').trim();
+    if (!raw || !raw.includes(' ')) return;
+    const words = raw.split(' ').filter(Boolean);
+    if (words.length < 2 || words.length > 8) return;
+    sel?.removeAllRanges?.();
+    openWordPopover(raw, sourceLineEl);
   }
 
   function syncControlsVisibility() {
@@ -950,9 +1176,21 @@
       state.lastSavedWordsVersion = state.savedWordsVersion;
 
       const tokens = tokenizeSubtitle(state.currentSourceText);
+      const wordList = tokens.filter((t) => t.type === 'word');
+      state.lastClickedWordIdx = -1;
+      state.renderedWordSlots = [];
+      state.lastActiveWordIdx = -1;
+      let wordIdx = 0;
+
+      // Compute per-word [start, end] timings from exact json3 wordTimings or proportional interpolation
+      const activeCue =
+        state.activeTimelineIndex >= 0 ? state.timelineCues[state.activeTimelineIndex] : null;
+      const computedTimes = computeWordSlots(activeCue, wordList);
+
       const fragment = document.createDocumentFragment();
       for (const token of tokens) {
         if (token.type === 'word') {
+          const currentIdx = wordIdx++;
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'dsl-word';
@@ -964,8 +1202,29 @@
           btn.dataset.normalized = token.normalized;
           btn.addEventListener('click', (event) => {
             event.stopPropagation();
+            if (event.shiftKey && state.lastClickedWordIdx >= 0 && state.lastClickedWordIdx !== currentIdx) {
+              const from = Math.min(state.lastClickedWordIdx, currentIdx);
+              const to = Math.max(state.lastClickedWordIdx, currentIdx);
+              if (to - from <= 7) {
+                const phrase = wordList
+                  .slice(from, to + 1)
+                  .map((w) => w.text)
+                  .join(' ');
+                state.lastClickedWordIdx = currentIdx;
+                openWordPopover(phrase, btn);
+                return;
+              }
+            }
+            state.lastClickedWordIdx = currentIdx;
             openWordPopover(token.text, btn);
           });
+          if (computedTimes[currentIdx]) {
+            state.renderedWordSlots.push({
+              btn,
+              start: computedTimes[currentIdx].start,
+              end: computedTimes[currentIdx].end
+            });
+          }
           fragment.appendChild(btn);
         } else {
           fragment.appendChild(document.createTextNode(token.text));
@@ -974,11 +1233,19 @@
       state.sourceLineEl.replaceChildren(fragment);
     }
 
+    const karaokeOn = Boolean(state.settings.karaokeHighlight) && state.renderedWordSlots.length > 0;
+    state.sourceLineEl.classList.toggle('is-karaoke', karaokeOn);
+    if (karaokeOn && state.videoEl) {
+      syncWordHighlight(state.videoEl.currentTime);
+    }
+
     // Render translated line
     if (!state.settings.showTranslation) {
       state.targetLineEl.classList.add('is-hidden');
     } else {
       state.targetLineEl.classList.remove('is-hidden');
+      const shouldBlur = Boolean(state.settings.blurTranslation) && !state.blurRevealed;
+      state.targetLineEl.classList.toggle('is-blurred', shouldBlur);
       if (state.currentTranslatedText) {
         if (state.currentTranslationIsAi) {
           const spark = document.createElement('span');
@@ -999,16 +1266,73 @@
     }
   }
 
+  function computeWordSlots(cue, wordList) {
+    if (!cue || !wordList.length) return [];
+    const totalWords = wordList.length;
+
+    // 1. Exact YouTube json3 per-word timings when available and aligned
+    if (Array.isArray(cue.wordTimings) && cue.wordTimings.length === totalWords) {
+      const hasDistinctOffsets = cue.wordTimings.some((w, i) => i > 0 && w.start > cue.wordTimings[0].start);
+      if (hasDistinctOffsets) {
+        return cue.wordTimings.map((w, i) => ({
+          start: w.start,
+          end: i < totalWords - 1 ? Math.max(w.start + 0.05, cue.wordTimings[i + 1].start) : cue.end
+        }));
+      }
+    }
+
+    // 2. Smooth character-weighted interpolation across [cue.start, cue.end]
+    const duration = Math.max(0.2, cue.end - cue.start);
+    const weights = wordList.map((w) => Math.max(2, w.text.length + 1));
+    const totalWeight = weights.reduce((a, b) => a + b, 0);
+    const slots = [];
+    let cursor = cue.start;
+    for (let i = 0; i < totalWords; i++) {
+      const segDur = (weights[i] / totalWeight) * duration;
+      const next = i === totalWords - 1 ? cue.end : cursor + segDur;
+      slots.push({ start: cursor, end: next });
+      cursor = next;
+    }
+    return slots;
+  }
+
+  function syncWordHighlight(currentTime) {
+    if (!state.settings.karaokeHighlight || !state.renderedWordSlots.length) return;
+    let activeIdx = -1;
+    const slots = state.renderedWordSlots;
+    for (let i = 0; i < slots.length; i++) {
+      if (currentTime >= slots[i].start) {
+        activeIdx = i;
+      } else {
+        break;
+      }
+    }
+    if (activeIdx === state.lastActiveWordIdx) return;
+    state.lastActiveWordIdx = activeIdx;
+
+    for (let i = 0; i < slots.length; i++) {
+      const el = slots[i].btn;
+      el.classList.toggle('is-speaking', i === activeIdx);
+      el.classList.toggle('is-spoken', i < activeIdx);
+    }
+  }
+
   function isFullAiMode() {
-    const provider = state.settings.translationProvider || 'free';
-    if (provider === 'free' || (state.settings.aiScope || 'both') !== 'both') return false;
+    const provider = state.settings.translationProvider || 'microsoft';
+    if (provider !== 'gemini' && provider !== 'claude') return false;
+    if ((state.settings.aiScope || 'both') !== 'both') return false;
     if (provider === 'gemini') return Boolean(state.settings.geminiApiKey?.trim());
     if (provider === 'claude') return Boolean(state.settings.claudeApiKey?.trim());
     return false;
   }
 
+  function getActiveFreeProvider() {
+    const p = state.settings.translationProvider || 'microsoft';
+    return p === 'free' || p === 'chrome_ai' ? p : 'microsoft';
+  }
+
   function getCacheKey(text, stage = 'free') {
-    const provider = stage === 'ai' ? state.settings.translationProvider || 'free' : 'free';
+    const provider = stage === 'ai' ? state.settings.translationProvider || 'free' : getActiveFreeProvider();
     return `${provider}|${state.settings.sourceLang}|${state.settings.targetLang}|${text}`;
   }
 
@@ -1185,11 +1509,16 @@
     const prefix = state.prefetchPausedByUser && pct < 100 ? '⏸ ' : useAi ? '✦ ' : '';
     state.progressTextEl.textContent = `${prefix}${pct}%`;
 
+    const provider = state.settings.translationProvider || 'microsoft';
     const engineLabel = useAi
-      ? state.settings.translationProvider === 'claude'
+      ? provider === 'claude'
         ? 'Claude AI'
         : 'Gemini AI'
-      : 'Free (Context-Aware)';
+      : provider === 'microsoft'
+        ? 'Microsoft Translate (Free)'
+        : provider === 'chrome_ai'
+          ? 'Chrome Built-in AI (Offline)'
+          : 'Google Translate (Free)';
 
     if (state.progressTooltipTitleEl) {
       state.progressTooltipTitleEl.textContent =
@@ -1323,12 +1652,12 @@
       }
     }
 
-    // Only mark window complete if we got the requested provider (or Free mode)
-    if (!wantAi || (response.data.isAi && stored > 0)) {
+    // Only mark window complete if every cue in the batch got a non-empty translation
+    if ((!wantAi || response.data.isAi) && stored >= batch.length) {
       state.prefetchedWindows.add(winKey);
       return true;
     }
-    return false;
+    return stored > 0;
   }
 
   function triggerPrefetchAroundCurrentTime() {
@@ -1357,9 +1686,24 @@
     const cue = idx >= 0 ? state.timelineCues[idx] : null;
     const nextText = cue ? cue.text : '';
 
+    // Shadowing Mode: auto-pause right at the end of each subtitle line
+    if (
+      state.settings.shadowingAutoPause &&
+      cue &&
+      !state.videoEl.paused &&
+      !state.popoverOpen &&
+      state.shadowPausedCueId !== cue.id &&
+      currentTime >= cue.end - 0.1
+    ) {
+      state.shadowPausedCueId = cue.id;
+      state.videoEl.pause();
+      showToast('⏸ Shadowing pause — Space to continue, S to repeat');
+    }
+
     triggerPrefetchAroundCurrentTime();
 
     if (idx === state.activeTimelineIndex && nextText === state.currentSourceText) {
+      syncWordHighlight(currentTime);
       // Check if background batch translation just finished for the currently displayed cue
       if (nextText && !state.currentTranslatedText) {
         const stage = isFullAiMode() ? 'ai' : 'free';
@@ -1379,6 +1723,7 @@
 
     state.activeTimelineIndex = idx;
     state.currentSourceText = nextText;
+    state.blurRevealed = false;
 
     if (!nextText) {
       state.currentTranslatedText = '';
@@ -1400,10 +1745,13 @@
     }
 
     // Not yet prefetched (e.g. user just opened video or scrubbed far ahead):
-    // Keep clean loading state while batch prefetch finishes (no Free->AI flicker!)
     state.currentTranslatedText = '';
     state.currentTranslationIsAi = false;
     scheduleRender();
+    // In Free mode, also fetch this active line immediately (~120ms) so it never stays stuck on '…'
+    if (!useAi) {
+      requestFreeTranslation(nextText);
+    }
     return true;
   }
 
@@ -1638,10 +1986,38 @@
       return;
     }
 
-    renderPopoverContent(response.data, anchorEl);
+    // Auto-save looked-up word/phrase to Vocabulary when enabled
+    let autoSaved = false;
+    const normalized = response.data.word.toLowerCase();
+    if (state.settings.autoSaveOnLookup && !state.savedWords.has(normalized)) {
+      const firstDef = Array.isArray(response.data.definitions) ? response.data.definitions[0] : null;
+      const saveRes = await sendMessage(MESSAGE_TYPES.SAVE_WORD, {
+        word: response.data.word,
+        phonetic: response.data.phonetic,
+        audioUrl: response.data.audioUrl,
+        partOfSpeech:
+          firstDef?.partOfSpeech || response.data.dictEntries?.[0]?.partOfSpeech || '',
+        translation: response.data.translation,
+        definition: firstDef?.definition || '',
+        contextSentence: response.data.contextSentence,
+        contextTranslation: response.data.contextTranslation,
+        videoTitle: getCurrentVideoTitle(),
+        videoId: getCurrentVideoId(),
+        timestamp: state.videoEl ? state.videoEl.currentTime : 0,
+        targetLang: state.settings.targetLang
+      });
+      if (saveRes?.ok) {
+        state.savedWords.add(normalized);
+        state.savedWordsVersion++;
+        autoSaved = true;
+        scheduleRender();
+      }
+    }
+
+    renderPopoverContent(response.data, anchorEl, autoSaved);
   }
 
-  function renderPopoverContent(info, anchorEl) {
+  function renderPopoverContent(info, anchorEl, autoSaved = false) {
     if (!state.popoverEl) return;
     state.popoverEl.replaceChildren();
 
@@ -1793,7 +2169,11 @@
 
     const syncSaveBtn = () => {
       saveBtn.classList.toggle('is-saved', isSaved);
-      saveBtn.textContent = isSaved ? '✓ Saved (Click to remove)' : '+ Save to Vocabulary';
+      saveBtn.textContent = isSaved
+        ? autoSaved
+          ? '✓ Auto-saved to Vocabulary (Click to remove)'
+          : '✓ Saved (Click to remove)'
+        : '+ Save to Vocabulary';
     };
     syncSaveBtn();
 
@@ -1949,9 +2329,55 @@
     if (state.popoverOpen) closeWordPopover();
   });
 
+  function jumpToSentence(delta) {
+    if (!state.videoEl || !state.timelineCues.length) return;
+    const curTime = state.videoEl.currentTime;
+    const idx =
+      state.activeTimelineIndex >= 0
+        ? state.activeTimelineIndex
+        : findTimelineCueIndex(curTime);
+    const targetIdx = Math.max(0, Math.min(state.timelineCues.length - 1, idx + delta));
+    const cue = state.timelineCues[targetIdx];
+    if (!cue) return;
+    state.shadowPausedCueId = -1;
+    state.videoEl.currentTime = Math.max(0, cue.start + 0.02);
+    if (state.videoEl.paused) {
+      state.videoEl.play().catch(() => {});
+    }
+    showToast(delta < 0 ? '⏮ Previous line' : delta > 0 ? '⏭ Next line' : '↻ Repeat line');
+  }
+
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && state.popoverOpen) {
       closeWordPopover();
+      return;
+    }
+
+    if (!state.settings.enabled || state.popoverOpen || event.metaKey || event.ctrlKey || event.altKey) {
+      return;
+    }
+    const activeEl = document.activeElement;
+    if (
+      activeEl &&
+      (activeEl.tagName === 'INPUT' ||
+        activeEl.tagName === 'TEXTAREA' ||
+        activeEl.tagName === 'SELECT' ||
+        activeEl.isContentEditable)
+    ) {
+      return;
+    }
+
+    const key = event.key.toLowerCase();
+    if (key === 'v' && state.settings.blurTranslation) {
+      event.preventDefault();
+      state.blurRevealed = !state.blurRevealed;
+      scheduleRender();
+    } else if (state.timelineCues.length > 0 && (key === 'a' || key === 's' || key === 'd')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (key === 'a') jumpToSentence(-1);
+      else if (key === 's') jumpToSentence(0);
+      else if (key === 'd') jumpToSentence(1);
     }
   });
 
@@ -1977,6 +2403,8 @@
         ...DEFAULT_SETTINGS,
         ...changes[STORAGE_KEYS.SETTINGS].newValue
       };
+      applySubtitleOffset();
+      applySubtitleAppearance();
       syncPlayerToggleButton();
       updateNativeCaptionVisibility();
 
@@ -2033,11 +2461,11 @@
     await loadInitialState();
     findAndAttachPlayer();
 
-    // Lightweight 100ms timeline/caption sync (<0.02ms/tick)
+    // Lightweight 70ms timeline & karaoke word-highlight sync (<0.02ms/tick)
     state.captionPollTimer = setInterval(() => {
       if (!state.settings.enabled || !state.playerEl?.isConnected) return;
       handleCaptionMutation();
-    }, 100);
+    }, 70);
 
     // Lightweight periodic check only when player or caption container isn't attached yet
     state.attachPollTimer = setInterval(() => {
