@@ -120,6 +120,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 1.6.0 | 2026-12-16 | Added per-word pronunciation guide above English subtitles (Standard IPA default + Auto/Vietnamese/Simple respelling), persistent LRU video translation cache (40 videos, 0ms instant reload), and automatic Microsoft Translate fallback when Cloud/AI is unavailable (auto-recovers on next video when back on allowed network). | Draft |
 | 1.5.0 | 2026-12-16 | Added password-protected Private Cloud AI option (Claude & Gemini keys kept securely on server with Home-IP allowlist; no API key stored in browser). | Draft |
 | 1.4.0 | 2026-12-16 | Major learner upgrade: Microsoft Translate as default free engine + Chrome Built-in offline Translator, word-by-word Karaoke highlight synced with speech, auto-save on word lookup, Blur translation (V), sentence navigation (A/S/D) & Shadowing auto-pause, multi-word phrase lookup (Shift+Click / drag-select), draggable subtitle overlay, live color & opacity customization, Popup Flashcard Review (Cloze + SRS) & Anki TSV export. | Draft |
 | 1.3.0 | 2026-12-16 | Full-timeline batch pre-fetch (0ms instant subtitles with zero mid-reading flicker), sentence-aware Free mode grouping, sequential background translation queue (runs while paused), and interactive circular progress indicator with explanatory hover tooltip. | Draft |

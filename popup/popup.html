@@ -169,6 +169,14 @@
           <input type="checkbox" id="toggle-autosave" />
         </label>
         <label class="toggle-row">
+          <span>Show pronunciation above words</span>
+          <input type="checkbox" id="toggle-phonetics" />
+        </label>
+        <div id="phonetic-style-wrap" class="field" style="margin:2px 0 4px;">
+          <label for="phonetic-style">Pronunciation style</label>
+          <select id="phonetic-style"></select>
+        </div>
+        <label class="toggle-row">
           <span>Karaoke highlight (sync with speech)</span>
           <input type="checkbox" id="toggle-karaoke" />
         </label>
@@ -188,6 +196,12 @@
           <span>Hide YouTube native captions</span>
           <input type="checkbox" id="toggle-hide-native" />
         </label>
+      </div>
+
+      <div class="field" style="margin-bottom:12px;">
+        <button type="button" id="btn-clear-cache" class="btn-secondary full-width" style="padding:7px 10px;">
+          Clear cached video translations (0)
+        </button>
       </div>
 
       <div class="guide-card">

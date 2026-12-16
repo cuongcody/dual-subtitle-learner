@@ -161,4 +161,10 @@ const srsAgain = textUtils.computeNextSrs({ srsLevel: 2 }, 'again');
 assert.equal(srsAgain.srsLevel, 0);
 assert.equal(srsAgain.mastered, false);
 
+// 9. Unit test formatPhonetic (IPA vs Simple vs Vietnamese)
+assert.equal(textUtils.formatPhonetic('/bɪˈkɒz/', 'ipa', 'vi'), '/bɪˈkɒz/');
+assert.equal(textUtils.formatPhonetic('/bɪˈkɒz/', 'vi', 'vi'), 'bikoz');
+assert.equal(textUtils.formatPhonetic('/əˈbaʊt/', 'auto', 'vi'), 'ơbaot');
+assert.equal(textUtils.formatPhonetic('/θɪŋk/', 'simple', 'en'), 'thingk');
+
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');

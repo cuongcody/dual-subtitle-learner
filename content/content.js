@@ -3,9 +3,15 @@
   globalThis.__DSL_CONTENT_LOADED__ = true;
 
   const { DEFAULT_SETTINGS, STORAGE_KEYS, MESSAGE_TYPES } = globalThis.DSL_CONSTANTS;
-  const { normalizeSubtitleText, tokenizeSubtitle, parseYouTubeTimedText } = globalThis.DSL_TEXT_UTILS;
+  const {
+    normalizeSubtitleText,
+    tokenizeSubtitle,
+    parseYouTubeTimedText,
+    formatPhonetic
+  } = globalThis.DSL_TEXT_UTILS;
 
   const MAX_CACHE_SIZE = 1500;
+  const MAX_PERSISTED_VIDEOS = 40;
   const PREFETCH_WINDOW_SIZE = 15;
   const FREE_DEBOUNCE_MS = 100;
   const AI_DEBOUNCE_MS = 320;
@@ -14,6 +20,8 @@
     settings: { ...DEFAULT_SETTINGS },
     savedWords: new Set(), // normalized lowercase words
     translationCache: new Map(),
+    ipaCache: new Map(), // normalized word -> IPA string
+    ipaRequested: new Set(),
     playerEl: null,
     videoEl: null,
     captionContainerEl: null,
@@ -50,6 +58,10 @@
     prefetchGeneration: 0,
     prefetchRunning: false,
     prefetchPausedByUser: false,
+    sessionAiFallback: false,
+    sessionAiFallbackReason: '',
+    loadedVideoCacheKey: '',
+    persistCacheTimer: null,
     lastRenderedSourceText: '',
     lastSavedWordsVersion: 0,
     savedWordsVersion: 0,
@@ -458,7 +470,38 @@
       margin: 0 -1px;
       border-radius: 5px;
       cursor: pointer;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      vertical-align: bottom;
       transition: background-color 0.12s ease, color 0.12s ease;
+    }
+
+    .dsl-word-ipa {
+      display: none;
+      font-size: 0.5em;
+      font-weight: 500;
+      line-height: 1.15;
+      color: #c7d2fe;
+      opacity: 0.9;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      margin-bottom: 1px;
+      white-space: nowrap;
+      user-select: none;
+    }
+
+    .dsl-source-line.has-phonetics .dsl-word-ipa {
+      display: block;
+    }
+
+    .dsl-source-line.has-phonetics .dsl-word {
+      padding: 2px 4px 1px;
+      margin: 0 1px;
+    }
+
+    .dsl-source-line.is-karaoke .dsl-word.is-speaking .dsl-word-ipa {
+      color: var(--dsl-highlight-color, #fde047);
+      opacity: 1;
     }
 
     .dsl-word:hover,
@@ -1075,6 +1118,13 @@
       event.stopPropagation();
       state.settings.subtitleOffsetX = 0;
       state.settings.subtitleOffsetY = 0;
+      if (
+        prevShowPhonetics !== state.settings.showPhonetics &&
+        state.settings.showPhonetics &&
+        state.currentSourceText
+      ) {
+        state.lastRenderedSourceText = '';
+      }
       applySubtitleOffset();
       showToast('Subtitle position reset');
       try {
@@ -1188,6 +1238,7 @@
       const computedTimes = computeWordSlots(activeCue, wordList);
 
       const fragment = document.createDocumentFragment();
+      const missingIpaWords = [];
       for (const token of tokens) {
         if (token.type === 'word') {
           const currentIdx = wordIdx++;
@@ -1197,7 +1248,29 @@
           if (state.savedWords.has(token.normalized)) {
             btn.classList.add('is-saved');
           }
-          btn.textContent = token.text;
+
+          const ipaSpan = document.createElement('span');
+          ipaSpan.className = 'dsl-word-ipa';
+          const cachedIpa = state.ipaCache.get(token.normalized);
+          if (cachedIpa) {
+            ipaSpan.textContent = formatPhonetic(
+              cachedIpa,
+              state.settings.phoneticStyle || 'ipa',
+              state.settings.targetLang || 'vi'
+            );
+          } else if (
+            state.settings.showPhonetics &&
+            /^[a-z][a-z'-]*$/i.test(token.normalized) &&
+            !state.ipaRequested.has(token.normalized)
+          ) {
+            missingIpaWords.push(token.normalized);
+          }
+
+          const textSpan = document.createElement('span');
+          textSpan.className = 'dsl-word-text';
+          textSpan.textContent = token.text;
+
+          btn.append(ipaSpan, textSpan);
           btn.dataset.word = token.text;
           btn.dataset.normalized = token.normalized;
           btn.addEventListener('click', (event) => {
@@ -1231,8 +1304,13 @@
         }
       }
       state.sourceLineEl.replaceChildren(fragment);
+
+      if (state.settings.showPhonetics && missingIpaWords.length > 0) {
+        requestPhoneticsForWords(missingIpaWords);
+      }
     }
 
+    state.sourceLineEl.classList.toggle('has-phonetics', Boolean(state.settings.showPhonetics));
     const karaokeOn = Boolean(state.settings.karaokeHighlight) && state.renderedWordSlots.length > 0;
     state.sourceLineEl.classList.toggle('is-karaoke', karaokeOn);
     if (karaokeOn && state.videoEl) {
@@ -1262,6 +1340,38 @@
       } else {
         state.targetLineEl.textContent = '…';
         state.targetLineEl.classList.add('is-loading');
+      }
+    }
+  }
+
+  async function requestPhoneticsForWords(words) {
+    const unique = Array.from(new Set(words)).filter((w) => !state.ipaRequested.has(w));
+    if (unique.length === 0) return;
+    for (const w of unique) state.ipaRequested.add(w);
+
+    const res = await sendMessage(MESSAGE_TYPES.LOOKUP_PHONETICS, { words: unique });
+    if (!res?.ok || !res.data) return;
+
+    for (const [word, ipa] of Object.entries(res.data)) {
+      state.ipaCache.set(word, ipa || '');
+    }
+
+    // Fill IPA spans in-place without rebuilding word buttons
+    if (state.sourceLineEl) {
+      const btns = state.sourceLineEl.querySelectorAll('.dsl-word');
+      for (const btn of btns) {
+        const norm = btn.dataset.normalized;
+        const ipa = norm ? state.ipaCache.get(norm) : '';
+        if (ipa) {
+          const span = btn.querySelector('.dsl-word-ipa');
+          if (span && !span.textContent) {
+            span.textContent = formatPhonetic(
+              ipa,
+              state.settings.phoneticStyle || 'ipa',
+              state.settings.targetLang || 'vi'
+            );
+          }
+        }
       }
     }
   }
@@ -1318,6 +1428,7 @@
   }
 
   function isFullAiMode() {
+    if (state.sessionAiFallback) return false;
     const provider = state.settings.translationProvider || 'microsoft';
     if (
       provider !== 'gemini' &&
@@ -1359,6 +1470,95 @@
     state.recentLines.push(clean);
     if (state.recentLines.length > 4) {
       state.recentLines.shift();
+    }
+  }
+
+  function getVideoPersistKey(videoId = getCurrentVideoId()) {
+    if (!videoId) return '';
+    const stage = isFullAiMode() ? 'ai' : 'free';
+    const provider = stage === 'ai' ? state.settings.translationProvider || 'microsoft' : getActiveFreeProvider();
+    return `${videoId}|${provider}|${state.settings.targetLang || 'vi'}`;
+  }
+
+  async function hydrateVideoTranslationCache(videoId = getCurrentVideoId()) {
+    const vKey = getVideoPersistKey(videoId);
+    if (!vKey || state.loadedVideoCacheKey === vKey) return 0;
+    state.loadedVideoCacheKey = vKey;
+
+    try {
+      const data = await chrome.storage.local.get(STORAGE_KEYS.VIDEO_CACHE);
+      const store = data[STORAGE_KEYS.VIDEO_CACHE];
+      const entry = store && typeof store === 'object' ? store[vKey] : null;
+      if (!entry || !entry.map || typeof entry.map !== 'object') return 0;
+
+      const stage = isFullAiMode() ? 'ai' : 'free';
+      let loaded = 0;
+      for (const [srcText, translatedText] of Object.entries(entry.map)) {
+        if (srcText && translatedText) {
+          setCache(getCacheKey(srcText, stage), translatedText);
+          loaded++;
+        }
+      }
+      return loaded;
+    } catch {
+      return 0;
+    }
+  }
+
+  function schedulePersistVideoCache() {
+    const videoId = getCurrentVideoId();
+    if (!videoId || !state.timelineCues.length) return;
+    clearTimeout(state.persistCacheTimer);
+    state.persistCacheTimer = setTimeout(() => {
+      persistCurrentVideoCache(videoId);
+    }, 1500);
+  }
+
+  async function persistCurrentVideoCache(videoId) {
+    const vKey = getVideoPersistKey(videoId);
+    if (!vKey || !state.timelineCues.length) return;
+
+    const stage = isFullAiMode() ? 'ai' : 'free';
+    const map = {};
+    let count = 0;
+    for (const cue of state.timelineCues) {
+      const tr = state.translationCache.get(getCacheKey(cue.text, stage));
+      if (tr) {
+        map[cue.text] = tr;
+        count++;
+      }
+    }
+    if (count === 0) return;
+
+    try {
+      const data = await chrome.storage.local.get(STORAGE_KEYS.VIDEO_CACHE);
+      const store =
+        data[STORAGE_KEYS.VIDEO_CACHE] && typeof data[STORAGE_KEYS.VIDEO_CACHE] === 'object'
+          ? { ...data[STORAGE_KEYS.VIDEO_CACHE] }
+          : {};
+
+      store[vKey] = {
+        updatedAt: Date.now(),
+        count,
+        map
+      };
+
+      // LRU eviction: keep only the most recent MAX_PERSISTED_VIDEOS entries
+      const entries = Object.entries(store);
+      if (entries.length > MAX_PERSISTED_VIDEOS) {
+        entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+        const trimmed = {};
+        for (const [k, v] of entries.slice(0, MAX_PERSISTED_VIDEOS)) {
+          trimmed[k] = v;
+        }
+        await chrome.storage.local.set({ [STORAGE_KEYS.VIDEO_CACHE]: trimmed });
+      } else {
+        await chrome.storage.local.set({ [STORAGE_KEYS.VIDEO_CACHE]: store });
+      }
+    } catch (err) {
+      if (String(err?.message || '').includes('Extension context invalidated')) {
+        teardownDeadContext();
+      }
     }
   }
 
@@ -1528,11 +1728,13 @@
           : provider === 'claude'
             ? 'Claude AI'
             : 'Gemini AI'
-      : provider === 'microsoft'
-        ? 'Microsoft Translate (Free)'
-        : provider === 'chrome_ai'
-          ? 'Chrome Built-in AI (Offline)'
-          : 'Google Translate (Free)';
+      : state.sessionAiFallback
+        ? 'Microsoft Translate (Auto Fallback)'
+        : provider === 'microsoft'
+          ? 'Microsoft Translate (Free)'
+          : provider === 'chrome_ai'
+            ? 'Chrome Built-in AI (Offline)'
+            : 'Google Translate (Free)';
 
     if (state.progressTooltipTitleEl) {
       state.progressTooltipTitleEl.textContent =
@@ -1654,6 +1856,16 @@
     const resultStage = response.data.isAi ? 'ai' : 'free';
     let stored = 0;
 
+    // If Cloud/AI failed (e.g. away from home IP), temporarily fall back to Microsoft Translate
+    // for this video without changing the user's saved setting — auto-recovers on next video!
+    if (wantAi && response.data.fallbackFromAi && !state.sessionAiFallback) {
+      state.sessionAiFallback = true;
+      state.sessionAiFallbackReason = response.data.fallbackReason || 'AI unavailable';
+      state.loadedVideoCacheKey = '';
+      showToast('⚡ Cloud AI unavailable — using Microsoft Translate (Free)');
+      updateTranslationProgressUI();
+    }
+
     for (const item of batch) {
       const translated = String(map[String(item.id)] || '').trim();
       if (!translated) continue;
@@ -1666,9 +1878,13 @@
       }
     }
 
-    // Only mark window complete if every cue in the batch got a non-empty translation
-    if ((!wantAi || response.data.isAi) && stored >= batch.length) {
-      state.prefetchedWindows.add(winKey);
+    // Mark window complete when all cues got a non-empty translation (including Microsoft fallback)
+    if (stored > 0) {
+      schedulePersistVideoCache();
+    }
+    const effectiveWinKey = `${state.prefetchGeneration}|${resultStage}|${state.settings.targetLang}|${windowIndex}`;
+    if (stored >= batch.length) {
+      state.prefetchedWindows.add(effectiveWinKey);
       return true;
     }
     return stored > 0;
@@ -1769,7 +1985,7 @@
     return true;
   }
 
-  function handleCapturedTimedText(url, body) {
+  async function handleCapturedTimedText(url, body) {
     const currentVid = getCurrentVideoId();
     if (!currentVid) return;
     if (url && url.includes('v=') && !url.includes(`v=${currentVid}`)) return;
@@ -1782,6 +1998,13 @@
     state.activeTimelineIndex = -1;
     state.prefetchedWindows.clear();
     state.prefetchGeneration++;
+    state.sessionAiFallback = false;
+    state.sessionAiFallbackReason = '';
+    state.loadedVideoCacheKey = '';
+
+    // Hydrate previously translated cues for this video from chrome.storage.local (0 API calls!)
+    await hydrateVideoTranslationCache(currentVid);
+
     updateTranslationProgressUI();
     triggerPrefetchAroundCurrentTime();
     syncFromTimeline();
@@ -2413,10 +2636,21 @@
       const prevSource = state.settings.sourceLang;
       const prevProvider = state.settings.translationProvider;
       const prevScope = state.settings.aiScope;
+      const prevShowPhonetics = state.settings.showPhonetics;
+      const prevPhoneticStyle = state.settings.phoneticStyle;
       state.settings = {
         ...DEFAULT_SETTINGS,
         ...changes[STORAGE_KEYS.SETTINGS].newValue
       };
+      if (
+        (prevShowPhonetics !== state.settings.showPhonetics ||
+          prevPhoneticStyle !== state.settings.phoneticStyle ||
+          prevTarget !== state.settings.targetLang) &&
+        state.settings.showPhonetics &&
+        state.currentSourceText
+      ) {
+        state.lastRenderedSourceText = '';
+      }
       applySubtitleOffset();
       applySubtitleAppearance();
       syncPlayerToggleButton();
@@ -2430,13 +2664,18 @@
       ) {
         state.prefetchedWindows.clear();
         state.prefetchGeneration++;
-        updateTranslationProgressUI();
-        triggerPrefetchAroundCurrentTime();
-        if (state.currentSourceText) {
-          state.currentTranslatedText = '';
-          state.currentTranslationIsAi = false;
-          requestTranslation(state.currentSourceText);
-        }
+        state.sessionAiFallback = false;
+        state.sessionAiFallbackReason = '';
+        state.loadedVideoCacheKey = '';
+        hydrateVideoTranslationCache().then(() => {
+          updateTranslationProgressUI();
+          triggerPrefetchAroundCurrentTime();
+          if (state.currentSourceText) {
+            state.currentTranslatedText = '';
+            state.currentTranslationIsAi = false;
+            syncFromTimeline();
+          }
+        });
       }
       updateTranslationProgressUI();
       scheduleRender();
@@ -2461,12 +2700,15 @@
     state.currentTranslatedText = '';
     state.currentTranslationIsAi = false;
     state.recentLines = [];
-    // Reset timeline on navigation
+    // Reset timeline & auto-retry Cloud AI on next video (e.g. when back on Home IP)
     state.timelineVideoId = '';
     state.timelineCues = [];
     state.activeTimelineIndex = -1;
     state.prefetchedWindows.clear();
     state.prefetchGeneration++;
+    state.sessionAiFallback = false;
+    state.sessionAiFallbackReason = '';
+    state.loadedVideoCacheKey = '';
     updateTranslationProgressUI();
     setTimeout(findAndAttachPlayer, 300);
   });

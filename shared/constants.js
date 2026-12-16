@@ -9,6 +9,8 @@
     blurTranslation: false,
     shadowingAutoPause: false,
     karaokeHighlight: true,
+    showPhonetics: true,
+    phoneticStyle: 'ipa', // 'ipa' | 'auto' | 'simple' | 'vi'
     hideNativeCaptions: true,
     showTranslation: true,
     subtitleOffsetX: 0,
@@ -108,13 +110,16 @@
 
   const STORAGE_KEYS = {
     SETTINGS: 'dsl_settings',
-    VOCABULARY: 'dsl_vocabulary'
+    VOCABULARY: 'dsl_vocabulary',
+    IPA_CACHE: 'dsl_ipa_cache',
+    VIDEO_CACHE: 'dsl_video_cache'
   };
 
   const MESSAGE_TYPES = {
     TRANSLATE_TEXT: 'DSL_TRANSLATE_TEXT',
     TRANSLATE_BATCH: 'DSL_TRANSLATE_BATCH',
     LOOKUP_WORD: 'DSL_LOOKUP_WORD',
+    LOOKUP_PHONETICS: 'DSL_LOOKUP_PHONETICS',
     SAVE_WORD: 'DSL_SAVE_WORD',
     REMOVE_WORD: 'DSL_REMOVE_WORD',
     GET_VOCABULARY: 'DSL_GET_VOCABULARY',
@@ -122,11 +127,19 @@
     TEST_PROVIDER: 'DSL_TEST_PROVIDER'
   };
 
+  const PHONETIC_STYLES = [
+    { code: 'ipa', label: 'Standard IPA (/θɪŋk/) — Default' },
+    { code: 'auto', label: 'Auto (Match target language)' },
+    { code: 'simple', label: 'Easy Respelling (thingk)' },
+    { code: 'vi', label: 'Vietnamese Guide (bikoz, ơbaot)' }
+  ];
+
   const api = {
     DEFAULT_SETTINGS,
     TRANSLATION_PROVIDER_GROUPS,
     TRANSLATION_PROVIDERS,
     AI_SCOPES,
+    PHONETIC_STYLES,
     GEMINI_MODELS,
     CLAUDE_MODELS,
     TARGET_LANGUAGES,

@@ -3,6 +3,7 @@
     DEFAULT_SETTINGS,
     TRANSLATION_PROVIDER_GROUPS,
     AI_SCOPES,
+    PHONETIC_STYLES,
     GEMINI_MODELS,
     CLAUDE_MODELS,
     TARGET_LANGUAGES,
@@ -59,11 +60,15 @@
     btnResetColors: document.getElementById('btn-reset-colors'),
     toggleShowTranslation: document.getElementById('toggle-show-translation'),
     toggleAutosave: document.getElementById('toggle-autosave'),
+    togglePhonetics: document.getElementById('toggle-phonetics'),
+    phoneticStyleWrap: document.getElementById('phonetic-style-wrap'),
+    phoneticStyle: document.getElementById('phonetic-style'),
     toggleKaraoke: document.getElementById('toggle-karaoke'),
     toggleBlur: document.getElementById('toggle-blur'),
     toggleShadowing: document.getElementById('toggle-shadowing'),
     toggleAutopause: document.getElementById('toggle-autopause'),
     toggleHideNative: document.getElementById('toggle-hide-native'),
+    btnClearCache: document.getElementById('btn-clear-cache'),
     tabButtons: Array.from(document.querySelectorAll('.tab-btn')),
     panelSettings: document.getElementById('panel-settings'),
     panelVocab: document.getElementById('panel-vocab'),
@@ -160,6 +165,14 @@
     }
   }
 
+  async function refreshCacheButton() {
+    const data = await chrome.storage.local.get(STORAGE_KEYS.VIDEO_CACHE);
+    const store = data[STORAGE_KEYS.VIDEO_CACHE];
+    const count = store && typeof store === 'object' ? Object.keys(store).length : 0;
+    els.btnClearCache.textContent = `Clear cached video translations (${count})`;
+    els.btnClearCache.disabled = count === 0;
+  }
+
   function syncSettingsUI() {
     els.toggleEnabled.checked = Boolean(state.settings.enabled);
     els.targetLang.value = state.settings.targetLang || 'vi';
@@ -183,6 +196,9 @@
     els.bgOpacityVal.textContent = `${op}%`;
     els.toggleShowTranslation.checked = Boolean(state.settings.showTranslation);
     els.toggleAutosave.checked = Boolean(state.settings.autoSaveOnLookup);
+    els.togglePhonetics.checked = Boolean(state.settings.showPhonetics);
+    els.phoneticStyle.value = state.settings.phoneticStyle || 'ipa';
+    els.phoneticStyleWrap.hidden = !state.settings.showPhonetics;
     els.toggleKaraoke.checked = Boolean(state.settings.karaokeHighlight);
     els.toggleBlur.checked = Boolean(state.settings.blurTranslation);
     els.toggleShadowing.checked = Boolean(state.settings.shadowingAutoPause);
@@ -653,6 +669,13 @@
     els.toggleAutosave.addEventListener('change', () =>
       saveSettings({ autoSaveOnLookup: els.toggleAutosave.checked })
     );
+    els.togglePhonetics.addEventListener('change', () => {
+      saveSettings({ showPhonetics: els.togglePhonetics.checked });
+      els.phoneticStyleWrap.hidden = !els.togglePhonetics.checked;
+    });
+    els.phoneticStyle.addEventListener('change', () =>
+      saveSettings({ phoneticStyle: els.phoneticStyle.value })
+    );
     els.toggleKaraoke.addEventListener('change', () =>
       saveSettings({ karaokeHighlight: els.toggleKaraoke.checked })
     );
@@ -668,6 +691,10 @@
     els.toggleHideNative.addEventListener('change', () =>
       saveSettings({ hideNativeCaptions: els.toggleHideNative.checked })
     );
+    els.btnClearCache.addEventListener('click', async () => {
+      await chrome.storage.local.remove(STORAGE_KEYS.VIDEO_CACHE);
+      await refreshCacheButton();
+    });
 
     for (const btn of els.tabButtons) {
       btn.addEventListener('click', () => {
@@ -723,6 +750,7 @@
     populateSelect(els.sourceLang, SOURCE_LANGUAGES);
     populateGroupedSelect(els.translationProvider, TRANSLATION_PROVIDER_GROUPS);
     populateSelect(els.aiScope, AI_SCOPES);
+    populateSelect(els.phoneticStyle, PHONETIC_STYLES);
     populateSelect(els.geminiModel, GEMINI_MODELS);
     populateSelect(els.claudeModel, CLAUDE_MODELS);
 
@@ -736,6 +764,7 @@
       : [];
 
     syncSettingsUI();
+    await refreshCacheButton();
     renderVocabulary();
     bindEvents();
   }

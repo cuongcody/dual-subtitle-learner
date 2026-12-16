@@ -321,6 +321,55 @@
     };
   }
 
+  /**
+   * Convert an IPA string into an easy-to-read respelling (Simple or Vietnamese-friendly)
+   * with 0ms offline lookup.
+   */
+  function convertIpaToRespelling(ipa, mode = 'simple') {
+    let s = String(ipa || '').trim().replace(/^[/[]|[/\]]$/g, '');
+    if (!s) return '';
+
+    const viMap = [
+      ['tʃ', 'ch'], ['dʒ', 'gi'], ['eɪ', 'ây'], ['aɪ', 'ai'], ['ɔɪ', 'oi'],
+      ['aʊ', 'ao'], ['əʊ', 'âu'], ['oʊ', 'âu'], ['ɪə', 'ia'], ['eə', 'e-ơ'],
+      ['ʊə', 'ua'], ['iː', 'i'], ['uː', 'u'], ['ɑː', 'a'], ['ɔː', 'o'],
+      ['ɜː', 'ơ'], ['ɝ', 'ơr'], ['ɚ', 'ơr'], ['juː', 'iu'], ['jʊ', 'iu'],
+      ['θ', 'th'], ['ð', 'đ'], ['ʃ', 's'], ['ʒ', 'gi'], ['ŋ', 'ng'],
+      ['æ', 'e'], ['ʌ', 'ơ'], ['ə', 'ơ'], ['ɒ', 'o'], ['ɔ', 'o'],
+      ['ɪ', 'i'], ['ʊ', 'u'], ['ɛ', 'e'], ['ɑ', 'a'], ['ɹ', 'r'],
+      ['j', 'd'], ['ɡ', 'g'], ['ː', ''], ['ˈ', ''], ['ˌ', ''], ['.', '-']
+    ];
+
+    const simpleMap = [
+      ['tʃ', 'ch'], ['dʒ', 'j'], ['eɪ', 'ay'], ['aɪ', 'eye'], ['ɔɪ', 'oy'],
+      ['aʊ', 'ow'], ['əʊ', 'oh'], ['oʊ', 'oh'], ['ɪə', 'eer'], ['eə', 'air'],
+      ['ʊə', 'oor'], ['iː', 'ee'], ['uː', 'oo'], ['ɑː', 'ah'], ['ɔː', 'aw'],
+      ['ɜː', 'ur'], ['ɝ', 'ur'], ['ɚ', 'er'], ['θ', 'th'], ['ð', 'th'],
+      ['ʃ', 'sh'], ['ʒ', 'zh'], ['ŋ', 'ng'], ['æ', 'a'], ['ʌ', 'uh'],
+      ['ə', 'uh'], ['ɒ', 'o'], ['ɔ', 'aw'], ['ɪ', 'i'], ['ʊ', 'oo'],
+      ['ɛ', 'e'], ['ɑ', 'ah'], ['ɹ', 'r'], ['j', 'y'], ['ɡ', 'g'],
+      ['ː', ''], ['ˈ', ''], ['ˌ', ''], ['.', '-']
+    ];
+
+    const table = mode === 'vi' ? viMap : simpleMap;
+    for (const [from, to] of table) {
+      s = s.split(from).join(to);
+    }
+    return s.replace(/-+/g, '-').replace(/^-|-$/g, '').trim();
+  }
+
+  function formatPhonetic(ipa, style = 'auto', targetLang = 'vi') {
+    const raw = String(ipa || '').trim();
+    if (!raw) return '';
+    if (style === 'ipa') return raw;
+    if (style === 'vi') return convertIpaToRespelling(raw, 'vi');
+    if (style === 'simple') return convertIpaToRespelling(raw, 'simple');
+    // Auto: match user's 2nd language
+    return targetLang === 'vi'
+      ? convertIpaToRespelling(raw, 'vi')
+      : convertIpaToRespelling(raw, 'simple');
+  }
+
   const api = {
     normalizeSubtitleText,
     tokenizeSubtitle,
@@ -331,7 +380,8 @@
     parseYouTubeTimedText,
     makeClozeSentence,
     vocabularyToAnkiTsv,
-    computeNextSrs
+    computeNextSrs,
+    formatPhonetic
   };
 
   if (typeof globalThis !== 'undefined') {

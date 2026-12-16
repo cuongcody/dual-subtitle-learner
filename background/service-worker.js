@@ -8,6 +8,8 @@ const DEFAULT_SETTINGS = {
   blurTranslation: false,
   shadowingAutoPause: false,
   karaokeHighlight: true,
+  showPhonetics: true,
+  phoneticStyle: 'ipa',
   hideNativeCaptions: true,
   showTranslation: true,
   subtitleOffsetX: 0,
@@ -46,13 +48,15 @@ const LANGUAGE_NAMES = {
 
 const STORAGE_KEYS = {
   SETTINGS: 'dsl_settings',
-  VOCABULARY: 'dsl_vocabulary'
+  VOCABULARY: 'dsl_vocabulary',
+  IPA_CACHE: 'dsl_ipa_cache'
 };
 
 const MESSAGE_TYPES = {
   TRANSLATE_TEXT: 'DSL_TRANSLATE_TEXT',
   TRANSLATE_BATCH: 'DSL_TRANSLATE_BATCH',
   LOOKUP_WORD: 'DSL_LOOKUP_WORD',
+  LOOKUP_PHONETICS: 'DSL_LOOKUP_PHONETICS',
   SAVE_WORD: 'DSL_SAVE_WORD',
   REMOVE_WORD: 'DSL_REMOVE_WORD',
   GET_VOCABULARY: 'DSL_GET_VOCABULARY',
@@ -465,8 +469,10 @@ async function translateSubtitle(payload) {
       );
       if (data?.translatedText) return { ...data, provider, isAi: true };
     } catch (err) {
-      console.warn('[DSL] VPS AI single failed:', err?.message);
-      if (forceProvider === 'ai') return { translatedText: '', provider, isAi: false };
+      console.warn('[DSL] VPS AI single failed, falling back to Microsoft:', err?.message);
+      if (forceProvider === 'ai') {
+        return { translatedText: '', provider, isAi: false, fallbackFromAi: true, fallbackReason: err?.message || '' };
+      }
     }
   } else if (useAiForSubtitles && provider === 'gemini' && settings.geminiApiKey?.trim()) {
     try {
@@ -480,8 +486,10 @@ async function translateSubtitle(payload) {
       });
       return { ...res, isAi: true };
     } catch (err) {
-      console.warn('[DSL] Gemini failed:', err?.message);
-      if (forceProvider === 'ai') return { translatedText: '', provider: 'gemini', isAi: false };
+      console.warn('[DSL] Gemini failed, falling back to Microsoft:', err?.message);
+      if (forceProvider === 'ai') {
+        return { translatedText: '', provider: 'gemini', isAi: false, fallbackFromAi: true, fallbackReason: err?.message || '' };
+      }
     }
   } else if (useAiForSubtitles && provider === 'claude' && settings.claudeApiKey?.trim()) {
     try {
@@ -495,8 +503,10 @@ async function translateSubtitle(payload) {
       });
       return { ...res, isAi: true };
     } catch (err) {
-      console.warn('[DSL] Claude failed:', err?.message);
-      if (forceProvider === 'ai') return { translatedText: '', provider: 'claude', isAi: false };
+      console.warn('[DSL] Claude failed, falling back to Microsoft:', err?.message);
+      if (forceProvider === 'ai') {
+        return { translatedText: '', provider: 'claude', isAi: false, fallbackFromAi: true, fallbackReason: err?.message || '' };
+      }
     }
   }
 
@@ -504,7 +514,8 @@ async function translateSubtitle(payload) {
     return { translatedText: '', provider: 'free', isAi: false };
   }
 
-  if (provider === 'microsoft') {
+  // Prefer Microsoft Translate as the primary free & AI-fallback engine
+  if (provider !== 'free' && provider !== 'chrome_ai') {
     try {
       const [tr] = await translateMicrosoftArray([cleanCaptionForFreeTranslate(text)], sourceLang, targetLang);
       if (tr) return { translatedText: tr, detectedLang: sourceLang, provider: 'microsoft', isAi: false };
@@ -711,6 +722,8 @@ async function translateBatch(payload) {
   const provider = settings.translationProvider || 'microsoft';
   const useAiForSubtitles = (settings.aiScope || 'both') === 'both';
 
+  let aiFallbackReason = '';
+
   if (useAiForSubtitles && (provider === 'vps_claude' || provider === 'vps_gemini') && settings.vpsPassword?.trim()) {
     const vpsProvider = provider === 'vps_gemini' ? 'gemini' : 'claude';
     try {
@@ -728,8 +741,10 @@ async function translateBatch(payload) {
       if (data?.translations && Object.keys(data.translations).length > 0) {
         return { translations: data.translations, isAi: true, provider };
       }
+      aiFallbackReason = 'Empty AI response';
     } catch (err) {
-      console.warn('[DSL] VPS AI batch failed, falling back:', err?.message);
+      aiFallbackReason = err?.message || 'Cloud AI unavailable';
+      console.warn('[DSL] VPS AI batch failed, falling back to Microsoft:', aiFallbackReason);
     }
   } else if (useAiForSubtitles && provider === 'gemini' && settings.geminiApiKey?.trim()) {
     try {
@@ -752,8 +767,10 @@ async function translateBatch(payload) {
           return { translations: parsed, isAi: true, provider: 'gemini' };
         }
       }
+      aiFallbackReason = `Gemini HTTP ${res.status}`;
     } catch (err) {
-      console.warn('[DSL] Gemini batch failed, falling back to free:', err?.message);
+      aiFallbackReason = err?.message || 'Gemini unavailable';
+      console.warn('[DSL] Gemini batch failed, falling back to Microsoft:', aiFallbackReason);
     }
   } else if (useAiForSubtitles && provider === 'claude' && settings.claudeApiKey?.trim()) {
     try {
@@ -783,16 +800,25 @@ async function translateBatch(payload) {
           return { translations: parsed, isAi: true, provider: 'claude' };
         }
       }
+      aiFallbackReason = `Claude HTTP ${res.status}`;
     } catch (err) {
-      console.warn('[DSL] Claude batch failed, falling back to free:', err?.message);
+      aiFallbackReason = err?.message || 'Claude unavailable';
+      console.warn('[DSL] Claude batch failed, falling back to Microsoft:', aiFallbackReason);
     }
   }
 
-  if (provider === 'microsoft') {
+  // Primary free & AI-fallback engine: Microsoft Translate (Natural)
+  if (provider === 'microsoft' || Boolean(aiFallbackReason)) {
     try {
       const translations = await translateBatchMicrosoft(cues, sourceLang, targetLang);
       if (Object.keys(translations).length > 0) {
-        return { translations, isAi: false, provider: 'microsoft' };
+        return {
+          translations,
+          isAi: false,
+          provider: 'microsoft',
+          fallbackFromAi: Boolean(aiFallbackReason),
+          fallbackReason: aiFallbackReason
+        };
       }
     } catch (err) {
       console.warn('[DSL] Microsoft batch failed, falling back to Google:', err?.message);
@@ -809,7 +835,13 @@ async function translateBatch(payload) {
   }
 
   const translations = await translateBatchFree(cues, sourceLang, targetLang);
-  return { translations, isAi: false, provider: 'free' };
+  return {
+    translations,
+    isAi: false,
+    provider: 'free',
+    fallbackFromAi: Boolean(aiFallbackReason),
+    fallbackReason: aiFallbackReason
+  };
 }
 
 /**
@@ -1004,6 +1036,150 @@ async function fetchEnglishDictionary(word) {
   }
 }
 
+// Instant 0ms IPA map for the most frequent English function words (~55% of spoken English)
+const COMMON_IPA = {
+  a: '/ə/', an: '/æn/', the: '/ðə/', and: '/ænd/', or: '/ɔːr/', but: '/bʌt/',
+  if: '/ɪf/', in: '/ɪn/', on: '/ɒn/', at: '/æt/', to: '/tuː/', of: '/ʌv/',
+  for: '/fɔːr/', with: '/wɪð/', by: '/baɪ/', from: '/frʌm/', as: '/æz/',
+  into: '/ˈɪntuː/', about: '/əˈbaʊt/', like: '/laɪk/', through: '/θruː/',
+  after: '/ˈɑːftər/', over: '/ˈəʊvər/', between: '/bɪˈtwiːn/', out: '/aʊt/',
+  against: '/əˈɡenst/', during: '/ˈdjʊərɪŋ/', without: '/wɪðˈaʊt/',
+  before: '/bɪˈfɔːr/', under: '/ˈʌndər/', around: '/əˈraʊnd/', among: '/əˈmʌŋ/',
+  i: '/aɪ/', me: '/miː/', my: '/maɪ/', we: '/wiː/', us: '/ʌs/', our: '/aʊər/',
+  you: '/juː/', your: '/jɔːr/', he: '/hiː/', him: '/hɪm/', his: '/hɪz/',
+  she: '/ʃiː/', her: '/hɜːr/', it: '/ɪt/', its: '/ɪts/', they: '/ðeɪ/',
+  them: '/ðem/', their: '/ðeər/', this: '/ðɪs/', that: '/ðæt/',
+  these: '/ðiːz/', those: '/ðəʊz/', who: '/huː/', what: '/wɒt/',
+  which: '/wɪtʃ/', when: '/wen/', where: '/weər/', why: '/waɪ/', how: '/haʊ/',
+  am: '/æm/', is: '/ɪz/', are: '/ɑːr/', was: '/wɒz/', were: '/wɜːr/',
+  be: '/biː/', been: '/biːn/', being: '/ˈbiːɪŋ/', have: '/hæv/', has: '/hæz/',
+  had: '/hæd/', do: '/duː/', does: '/dʌz/', did: '/dɪd/', will: '/wɪl/',
+  would: '/wʊd/', shall: '/ʃæl/', should: '/ʃʊd/', can: '/kæn/', could: '/kʊd/',
+  may: '/meɪ/', might: '/maɪt/', must: '/mʌst/', not: '/nɒt/', no: '/nəʊ/',
+  yes: '/jes/', so: '/səʊ/', just: '/dʒʌst/', now: '/naʊ/', then: '/ðen/',
+  than: '/ðæn/', there: '/ðeər/', here: '/hɪər/', all: '/ɔːl/', any: '/ˈeni/',
+  some: '/sʌm/', one: '/wʌn/', two: '/tuː/', three: '/θriː/', more: '/mɔːr/',
+  most: '/məʊst/', very: '/ˈveri/', really: '/ˈrɪəli/', also: '/ˈɔːlsəʊ/',
+  only: '/ˈəʊnli/', even: '/ˈiːvən/', back: '/bæk/', well: '/wel/',
+  way: '/weɪ/', up: '/ʌp/', down: '/daʊn/', off: '/ɒf/', too: '/tuː/',
+  because: '/bɪˈkɒz/', though: '/ðəʊ/', although: '/ɔːlˈðəʊ/', while: '/waɪl/',
+  think: '/θɪŋk/', thought: '/θɔːt/', know: '/nəʊ/', knew: '/njuː/',
+  make: '/meɪk/', made: '/meɪd/', get: '/ɡet/', got: '/ɡɒt/', go: '/ɡəʊ/',
+  going: '/ˈɡəʊɪŋ/', went: '/went/', come: '/kʌm/', came: '/keɪm/',
+  see: '/siː/', saw: '/sɔː/', want: '/wɒnt/', look: '/lʊk/', use: '/juːz/',
+  find: '/faɪnd/', give: '/ɡɪv/', tell: '/tel/', work: '/wɜːrk/',
+  call: '/kɔːl/', try: '/traɪ/', ask: '/ɑːsk/', need: '/niːd/',
+  feel: '/fiːl/', become: '/bɪˈkʌm/', leave: '/liːv/', put: '/pʊt/',
+  mean: '/miːn/', keep: '/kiːp/', let: '/let/', begin: '/bɪˈɡɪn/',
+  seem: '/siːm/', help: '/help/', talk: '/tɔːk/', turn: '/tɜːrn/',
+  start: '/stɑːrt/', show: '/ʃəʊ/', hear: '/hɪər/', play: '/pleɪ/',
+  run: '/rʌn/', move: '/muːv/', live: '/lɪv/', believe: '/bɪˈliːv/',
+  time: '/taɪm/', people: '/ˈpiːpəl/', year: '/jɪər/', good: '/ɡʊd/',
+  new: '/njuː/', first: '/fɜːrst/', last: '/lɑːst/', long: '/lɒŋ/',
+  great: '/ɡreɪt/', little: '/ˈlɪtəl/', own: '/əʊn/', other: '/ˈʌðər/',
+  old: '/əʊld/', right: '/raɪt/', big: '/bɪɡ/', high: '/haɪ/',
+  different: '/ˈdɪfrənt/', small: '/smɔːl/', large: '/lɑːrdʒ/',
+  next: '/nekst/', early: '/ˈɜːrli/', young: '/jʌŋ/', important: '/ɪmˈpɔːrtənt/',
+  few: '/fjuː/', public: '/ˈpʌblɪk/', bad: '/bæd/', same: '/seɪm/',
+  able: '/ˈeɪbəl/', "don't": '/dəʊnt/', "doesn't": '/ˈdʌzənt/', "didn't": '/ˈdɪdənt/',
+  "can't": '/kɑːnt/', "won't": '/wəʊnt/', "it's": '/ɪts/', "i'm": '/aɪm/',
+  "you're": '/jʊər/', "we're": '/wɪər/', "they're": '/ðeər/', "that's": '/ðæts/',
+  "there's": '/ðeərz/', "what's": '/wɒts/', "i've": '/aɪv/', "i'll": '/aɪl/'
+};
+
+async function fetchSingleWordIpa(word) {
+  const clean = String(word || '').trim().toLowerCase();
+  if (!clean || !/^[a-z][a-z'-]*$/i.test(clean)) return '';
+
+  const tryFetch = async (candidate) => {
+    const dict = await fetchEnglishDictionary(candidate);
+    return dict?.phonetic || '';
+  };
+
+  let ipa = await tryFetch(clean);
+  if (ipa) return ipa;
+
+  // Stem fallback for inflected English forms (-s, -es, -ed, -ing)
+  const stems = [];
+  if (clean.endsWith('ies') && clean.length > 4) stems.push(`${clean.slice(0, -3)}y`);
+  if (clean.endsWith('es') && clean.length > 3) stems.push(clean.slice(0, -2));
+  if (clean.endsWith('s') && clean.length > 3) stems.push(clean.slice(0, -1));
+  if (clean.endsWith('ied') && clean.length > 4) stems.push(`${clean.slice(0, -3)}y`);
+  if (clean.endsWith('ed') && clean.length > 4) {
+    stems.push(clean.slice(0, -2), clean.slice(0, -1));
+  }
+  if (clean.endsWith('ing') && clean.length > 5) {
+    stems.push(clean.slice(0, -3), `${clean.slice(0, -3)}e`);
+  }
+
+  for (const stem of stems) {
+    if (COMMON_IPA[stem]) return COMMON_IPA[stem];
+    ipa = await tryFetch(stem);
+    if (ipa) return ipa;
+  }
+  return '';
+}
+
+async function lookupPhoneticsBatch(words) {
+  const unique = Array.from(
+    new Set(
+      (Array.isArray(words) ? words : [])
+        .map((w) => String(w || '').trim().toLowerCase())
+        .filter((w) => w && /^[a-z][a-z'-]*$/i.test(w))
+    )
+  ).slice(0, 30);
+
+  const result = {};
+  if (unique.length === 0) return result;
+
+  const storedData = await chrome.storage.local.get(STORAGE_KEYS.IPA_CACHE);
+  const ipaCache = storedData[STORAGE_KEYS.IPA_CACHE] && typeof storedData[STORAGE_KEYS.IPA_CACHE] === 'object'
+    ? { ...storedData[STORAGE_KEYS.IPA_CACHE] }
+    : {};
+
+  const toFetch = [];
+  for (const w of unique) {
+    if (COMMON_IPA[w]) {
+      result[w] = COMMON_IPA[w];
+    } else if (typeof ipaCache[w] === 'string') {
+      result[w] = ipaCache[w];
+    } else {
+      toFetch.push(w);
+    }
+  }
+
+  if (toFetch.length > 0) {
+    let dirty = false;
+    // Fetch gently 4 words at a time to avoid hitting Free Dictionary API rate limits
+    for (let i = 0; i < toFetch.length; i += 4) {
+      const slice = toFetch.slice(i, i + 4);
+      await Promise.all(
+        slice.map(async (w) => {
+          const ipa = await fetchSingleWordIpa(w);
+          result[w] = ipa;
+          if (ipa) {
+            ipaCache[w] = ipa;
+            dirty = true;
+          }
+        })
+      );
+    }
+
+    if (dirty) {
+      // Cap persistent IPA cache at 2500 entries to stay lightweight
+      const keys = Object.keys(ipaCache);
+      if (keys.length > 2500) {
+        for (const k of keys.slice(0, keys.length - 2500)) {
+          delete ipaCache[k];
+        }
+      }
+      await chrome.storage.local.set({ [STORAGE_KEYS.IPA_CACHE]: ipaCache });
+    }
+  }
+
+  return result;
+}
+
 /**
  * Look up a clicked word with dictionary info + optional AI contextual explanation.
  */
@@ -1183,6 +1359,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         }
         case MESSAGE_TYPES.LOOKUP_WORD: {
           const result = await lookupWord(message.payload || {});
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.LOOKUP_PHONETICS: {
+          const result = await lookupPhoneticsBatch(message.payload?.words || []);
           sendResponse({ ok: true, data: result });
           break;
         }
