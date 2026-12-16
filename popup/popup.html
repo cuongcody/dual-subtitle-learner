@@ -70,6 +70,21 @@
         <select id="ai-scope"></select>
       </div>
 
+      <div id="ai-config-vps" class="ai-config-card" hidden>
+        <div class="field">
+          <label for="vps-model" id="vps-model-label">Model</label>
+          <select id="vps-model"></select>
+        </div>
+        <div class="field">
+          <label for="vps-password">Access Password</label>
+          <div class="key-row">
+            <input type="password" id="vps-password" placeholder="Enter access password…" autocomplete="off" />
+            <button type="button" id="btn-test-vps" class="btn-secondary">Test</button>
+          </div>
+        </div>
+        <p id="vps-test-status" class="test-status" hidden></p>
+      </div>
+
       <div id="ai-config-gemini" class="ai-config-card" hidden>
         <div class="field">
           <label for="gemini-model">Gemini model</label>

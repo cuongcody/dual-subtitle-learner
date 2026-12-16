@@ -18,8 +18,10 @@
     highlightColor: '#fde047',
     bgColor: '#0c0e14',
     bgOpacity: 86,
-    translationProvider: 'microsoft', // 'microsoft' | 'free' | 'chrome_ai' | 'gemini' | 'claude'
+    translationProvider: 'microsoft', // 'microsoft' | 'free' | 'chrome_ai' | 'vps_claude' | 'vps_gemini' | 'gemini' | 'claude'
     aiScope: 'both', // 'both' | 'lookup_only'
+    vpsBaseUrl: 'https://cuongcody.online/dual-subtitle-studio',
+    vpsPassword: '',
     geminiApiKey: '',
     geminiModel: 'gemini-3.8-flash',
     geminiCustomModel: '',
@@ -38,7 +40,14 @@
       ]
     },
     {
-      label: 'AI with Your API Key',
+      label: 'Private Cloud AI (Password Protected)',
+      options: [
+        { code: 'vps_claude', label: 'Cloud · Claude AI (Password)' },
+        { code: 'vps_gemini', label: 'Cloud · Gemini AI (Password)' }
+      ]
+    },
+    {
+      label: 'AI with Your API Key (Local)',
       options: [
         { code: 'gemini', label: 'Gemini AI (Google API Key)' },
         { code: 'claude', label: 'Claude AI (Anthropic API Key)' }

@@ -1319,8 +1319,18 @@
 
   function isFullAiMode() {
     const provider = state.settings.translationProvider || 'microsoft';
-    if (provider !== 'gemini' && provider !== 'claude') return false;
+    if (
+      provider !== 'gemini' &&
+      provider !== 'claude' &&
+      provider !== 'vps_claude' &&
+      provider !== 'vps_gemini'
+    ) {
+      return false;
+    }
     if ((state.settings.aiScope || 'both') !== 'both') return false;
+    if (provider === 'vps_claude' || provider === 'vps_gemini') {
+      return Boolean(state.settings.vpsPassword?.trim());
+    }
     if (provider === 'gemini') return Boolean(state.settings.geminiApiKey?.trim());
     if (provider === 'claude') return Boolean(state.settings.claudeApiKey?.trim());
     return false;
@@ -1511,9 +1521,13 @@
 
     const provider = state.settings.translationProvider || 'microsoft';
     const engineLabel = useAi
-      ? provider === 'claude'
-        ? 'Claude AI'
-        : 'Gemini AI'
+      ? provider === 'vps_claude'
+        ? 'Cloud Claude AI'
+        : provider === 'vps_gemini'
+          ? 'Cloud Gemini AI'
+          : provider === 'claude'
+            ? 'Claude AI'
+            : 'Gemini AI'
       : provider === 'microsoft'
         ? 'Microsoft Translate (Free)'
         : provider === 'chrome_ai'

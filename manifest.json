@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dual Subtitle Learner for YouTube",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Display dual subtitles on YouTube, click any word for contextual meanings and phonetics, and save vocabulary as you watch.",
   "permissions": [
     "storage"
@@ -12,7 +12,8 @@
     "https://edge.microsoft.com/*",
     "https://api-edge.cognitive.microsofttranslator.com/*",
     "https://generativelanguage.googleapis.com/*",
-    "https://api.anthropic.com/*"
+    "https://api.anthropic.com/*",
+    "https://cuongcody.online/*"
   ],
   "icons": {
     "16": "icons/icon-16.png",

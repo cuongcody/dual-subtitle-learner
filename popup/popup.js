@@ -29,6 +29,12 @@
     chromeAiTestStatus: document.getElementById('chrome-ai-test-status'),
     aiScopeWrap: document.getElementById('ai-scope-wrap'),
     aiScope: document.getElementById('ai-scope'),
+    aiConfigVps: document.getElementById('ai-config-vps'),
+    vpsModelLabel: document.getElementById('vps-model-label'),
+    vpsModel: document.getElementById('vps-model'),
+    vpsPassword: document.getElementById('vps-password'),
+    btnTestVps: document.getElementById('btn-test-vps'),
+    vpsTestStatus: document.getElementById('vps-test-status'),
     aiConfigGemini: document.getElementById('ai-config-gemini'),
     geminiModel: document.getElementById('gemini-model'),
     geminiCustomModelWrap: document.getElementById('gemini-custom-model-wrap'),
@@ -129,13 +135,29 @@
 
   function syncProviderPanels() {
     const provider = state.settings.translationProvider || 'microsoft';
-    const isApiKeyProvider = provider === 'gemini' || provider === 'claude';
+    const isVps = provider === 'vps_claude' || provider === 'vps_gemini';
+    const isAiProvider = isVps || provider === 'gemini' || provider === 'claude';
     els.freeConfigChromeAi.hidden = provider !== 'chrome_ai';
-    els.aiScopeWrap.hidden = !isApiKeyProvider;
+    els.aiScopeWrap.hidden = !isAiProvider;
+    els.aiConfigVps.hidden = !isVps;
     els.aiConfigGemini.hidden = provider !== 'gemini';
     els.aiConfigClaude.hidden = provider !== 'claude';
     els.geminiCustomModelWrap.hidden = els.geminiModel.value !== 'custom';
     els.claudeCustomModelWrap.hidden = els.claudeModel.value !== 'custom';
+
+    if (isVps) {
+      const isGemini = provider === 'vps_gemini';
+      els.vpsModelLabel.textContent = isGemini ? 'Gemini model' : 'Claude model';
+      const list = (isGemini ? GEMINI_MODELS : CLAUDE_MODELS).filter((m) => m.code !== 'custom');
+      populateSelect(els.vpsModel, list);
+      els.vpsModel.value = isGemini
+        ? state.settings.geminiModel && state.settings.geminiModel !== 'custom'
+          ? state.settings.geminiModel
+          : 'gemini-3.8-flash'
+        : state.settings.claudeModel && state.settings.claudeModel !== 'custom'
+          ? state.settings.claudeModel
+          : 'claude-haiku-5-5';
+    }
   }
 
   function syncSettingsUI() {
@@ -144,6 +166,7 @@
     els.sourceLang.value = state.settings.sourceLang || 'auto';
     els.translationProvider.value = state.settings.translationProvider || 'microsoft';
     els.aiScope.value = state.settings.aiScope || 'both';
+    els.vpsPassword.value = state.settings.vpsPassword || '';
     els.geminiModel.value = state.settings.geminiModel || 'gemini-3.8-flash';
     els.geminiCustomModel.value = state.settings.geminiCustomModel || '';
     els.geminiApiKey.value = state.settings.geminiApiKey || '';
@@ -508,6 +531,46 @@
     els.aiScope.addEventListener('change', () =>
       saveSettings({ aiScope: els.aiScope.value })
     );
+    els.vpsModel.addEventListener('change', () => {
+      if (state.settings.translationProvider === 'vps_gemini') {
+        saveSettings({ geminiModel: els.vpsModel.value });
+      } else {
+        saveSettings({ claudeModel: els.vpsModel.value });
+      }
+    });
+    els.vpsPassword.addEventListener('input', () =>
+      saveSettings({ vpsPassword: els.vpsPassword.value.trim() })
+    );
+    els.btnTestVps.addEventListener('click', async () => {
+      const provider = state.settings.translationProvider;
+      els.vpsTestStatus.hidden = false;
+      els.vpsTestStatus.classList.remove('is-error');
+      els.vpsTestStatus.textContent = 'Testing connection…';
+      els.btnTestVps.disabled = true;
+      try {
+        const res = await chrome.runtime.sendMessage({
+          type: MESSAGE_TYPES.TEST_PROVIDER,
+          payload: {
+            provider,
+            model: els.vpsModel.value,
+            targetLang: state.settings.targetLang || 'vi',
+            vpsBaseUrl: state.settings.vpsBaseUrl || DEFAULT_SETTINGS.vpsBaseUrl,
+            vpsPassword: els.vpsPassword.value.trim()
+          }
+        });
+        if (res?.ok && res.data?.sample) {
+          els.vpsTestStatus.textContent = `✓ Connected! Sample: "${res.data.sample}"`;
+        } else {
+          els.vpsTestStatus.classList.add('is-error');
+          els.vpsTestStatus.textContent = `✗ ${res?.error || 'Connection failed'}`;
+        }
+      } catch (err) {
+        els.vpsTestStatus.classList.add('is-error');
+        els.vpsTestStatus.textContent = `✗ ${err?.message || 'Connection failed'}`;
+      } finally {
+        els.btnTestVps.disabled = false;
+      }
+    });
     els.geminiModel.addEventListener('change', () => {
       saveSettings({ geminiModel: els.geminiModel.value });
       syncProviderPanels();

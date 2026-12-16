@@ -19,6 +19,8 @@ const DEFAULT_SETTINGS = {
   bgOpacity: 86,
   translationProvider: 'microsoft',
   aiScope: 'both',
+  vpsBaseUrl: 'https://cuongcody.online/dual-subtitle-studio',
+  vpsPassword: '',
   geminiApiKey: '',
   geminiModel: 'gemini-3.8-flash',
   geminiCustomModel: '',
@@ -308,6 +310,35 @@ function resolveModelId(provider, settings) {
   return '';
 }
 
+function getVpsBaseUrl(settings) {
+  return String(settings.vpsBaseUrl || 'https://cuongcody.online/dual-subtitle-studio')
+    .trim()
+    .replace(/\/+$/, '');
+}
+
+async function callVpsAi(endpoint, body, settings, overrideBaseUrl = '', overridePassword = '') {
+  const baseUrl = (overrideBaseUrl || getVpsBaseUrl(settings)).replace(/\/+$/, '');
+  const password = String(overridePassword || settings.vpsPassword || '').trim();
+  if (!password) {
+    throw new Error('Please enter your VPS access password.');
+  }
+
+  const res = await fetch(`${baseUrl}/api/ai/${endpoint}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${password}`
+    },
+    body: JSON.stringify(body)
+  });
+
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.ok) {
+    throw new Error(json?.error || `VPS AI HTTP ${res.status}`);
+  }
+  return json.data;
+}
+
 /**
  * Translate subtitle using Google Gemini API.
  */
@@ -417,7 +448,27 @@ async function translateSubtitle(payload) {
     return { ...res, isAi: false };
   }
 
-  if (useAiForSubtitles && provider === 'gemini' && settings.geminiApiKey?.trim()) {
+  if (useAiForSubtitles && (provider === 'vps_claude' || provider === 'vps_gemini') && settings.vpsPassword?.trim()) {
+    const vpsProvider = provider === 'vps_gemini' ? 'gemini' : 'claude';
+    try {
+      const data = await callVpsAi(
+        'translate',
+        {
+          provider: vpsProvider,
+          model: resolveModelId(vpsProvider, settings),
+          text,
+          targetLang,
+          previousLines,
+          videoTitle
+        },
+        settings
+      );
+      if (data?.translatedText) return { ...data, provider, isAi: true };
+    } catch (err) {
+      console.warn('[DSL] VPS AI single failed:', err?.message);
+      if (forceProvider === 'ai') return { translatedText: '', provider, isAi: false };
+    }
+  } else if (useAiForSubtitles && provider === 'gemini' && settings.geminiApiKey?.trim()) {
     try {
       const res = await translateWithGemini({
         text,
@@ -660,7 +711,27 @@ async function translateBatch(payload) {
   const provider = settings.translationProvider || 'microsoft';
   const useAiForSubtitles = (settings.aiScope || 'both') === 'both';
 
-  if (useAiForSubtitles && provider === 'gemini' && settings.geminiApiKey?.trim()) {
+  if (useAiForSubtitles && (provider === 'vps_claude' || provider === 'vps_gemini') && settings.vpsPassword?.trim()) {
+    const vpsProvider = provider === 'vps_gemini' ? 'gemini' : 'claude';
+    try {
+      const data = await callVpsAi(
+        'translate-batch',
+        {
+          provider: vpsProvider,
+          model: resolveModelId(vpsProvider, settings),
+          cues,
+          targetLang,
+          videoTitle
+        },
+        settings
+      );
+      if (data?.translations && Object.keys(data.translations).length > 0) {
+        return { translations: data.translations, isAi: true, provider };
+      }
+    } catch (err) {
+      console.warn('[DSL] VPS AI batch failed, falling back:', err?.message);
+    }
+  } else if (useAiForSubtitles && provider === 'gemini' && settings.geminiApiKey?.trim()) {
     try {
       const model = resolveModelId('gemini', settings);
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.geminiApiKey.trim())}`;
@@ -746,7 +817,38 @@ async function translateBatch(payload) {
  */
 async function fetchAiWordContext({ word, contextSentence, previousLines = [], videoTitle = '', targetLang, settings }) {
   const provider = settings.translationProvider || 'microsoft';
-  if (provider === 'free' || !contextSentence) return null;
+  if (
+    provider !== 'gemini' &&
+    provider !== 'claude' &&
+    provider !== 'vps_claude' &&
+    provider !== 'vps_gemini'
+  ) {
+    return null;
+  }
+  if (!contextSentence) return null;
+
+  if ((provider === 'vps_claude' || provider === 'vps_gemini') && settings.vpsPassword?.trim()) {
+    const vpsProvider = provider === 'vps_gemini' ? 'gemini' : 'claude';
+    try {
+      const data = await callVpsAi(
+        'lookup',
+        {
+          provider: vpsProvider,
+          model: resolveModelId(vpsProvider, settings),
+          word,
+          contextSentence,
+          previousLines,
+          videoTitle,
+          targetLang
+        },
+        settings
+      );
+      return data ? { ...data, provider: vpsProvider } : null;
+    } catch (err) {
+      console.warn('[DSL] VPS AI word context failed:', err?.message);
+      return null;
+    }
+  }
 
   const targetName = getLangName(targetLang);
   const prompt = [
@@ -957,7 +1059,7 @@ async function lookupWord({
 /**
  * Test user-supplied Gemini or Claude API key from Popup settings.
  */
-async function testProvider({ provider, apiKey, model, targetLang = 'vi' }) {
+async function testProvider({ provider, apiKey, model, targetLang = 'vi', vpsBaseUrl = '', vpsPassword = '' }) {
   const key = String(apiKey || '').trim();
   if (provider === 'free') {
     const res = await translateGoogleRaw('Stay hungry, stay foolish.', 'en', targetLang);
@@ -970,6 +1072,18 @@ async function testProvider({ provider, apiKey, model, targetLang = 'vi' }) {
   if (provider === 'chrome_ai') {
     const [sample] = await translateChromeAiArray(['Stay hungry, stay foolish.'], 'en', targetLang);
     return { provider: 'chrome_ai', sample };
+  }
+  if (provider === 'vps_claude' || provider === 'vps_gemini') {
+    const settings = await getSettings();
+    const vpsProvider = provider === 'vps_gemini' ? 'gemini' : 'claude';
+    const data = await callVpsAi(
+      'test',
+      { provider: vpsProvider, model, targetLang },
+      settings,
+      vpsBaseUrl,
+      vpsPassword
+    );
+    return { provider, sample: data.sample };
   }
   if (!key) {
     throw new Error('Please enter an API key first.');
