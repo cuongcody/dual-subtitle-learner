@@ -703,7 +703,8 @@
 
   function getCacheKey(text) {
     const provider = state.settings.translationProvider || 'free';
-    return `${provider}|${state.settings.sourceLang}|${state.settings.targetLang}|${text}`;
+    const scope = state.settings.aiScope || 'both';
+    return `${provider}|${scope}|${state.settings.sourceLang}|${state.settings.targetLang}|${text}`;
   }
 
   function pushRecentLine(line) {
@@ -1268,6 +1269,7 @@
       const prevTarget = state.settings.targetLang;
       const prevSource = state.settings.sourceLang;
       const prevProvider = state.settings.translationProvider;
+      const prevScope = state.settings.aiScope;
       state.settings = {
         ...DEFAULT_SETTINGS,
         ...changes[STORAGE_KEYS.SETTINGS].newValue
@@ -1278,7 +1280,8 @@
       if (
         (prevTarget !== state.settings.targetLang ||
           prevSource !== state.settings.sourceLang ||
-          prevProvider !== state.settings.translationProvider) &&
+          prevProvider !== state.settings.translationProvider ||
+          prevScope !== state.settings.aiScope) &&
         state.currentSourceText
       ) {
         state.currentTranslatedText = '';

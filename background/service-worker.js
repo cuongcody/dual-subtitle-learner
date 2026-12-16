@@ -7,6 +7,7 @@ const DEFAULT_SETTINGS = {
   hideNativeCaptions: true,
   showTranslation: true,
   translationProvider: 'free',
+  aiScope: 'both',
   geminiApiKey: '',
   geminiModel: 'gemini-2.5-flash',
   claudeApiKey: '',
@@ -252,8 +253,9 @@ async function translateSubtitle(payload) {
   const previousLines = Array.isArray(payload?.previousLines) ? payload.previousLines : [];
   const videoTitle = String(payload?.videoTitle || '').trim();
   const provider = settings.translationProvider || 'free';
+  const useAiForSubtitles = (settings.aiScope || 'both') === 'both';
 
-  if (provider === 'gemini' && settings.geminiApiKey?.trim()) {
+  if (useAiForSubtitles && provider === 'gemini' && settings.geminiApiKey?.trim()) {
     try {
       return await translateWithGemini({
         text,
@@ -266,7 +268,7 @@ async function translateSubtitle(payload) {
     } catch (err) {
       console.warn('[DSL] Gemini failed, falling back to free:', err?.message);
     }
-  } else if (provider === 'claude' && settings.claudeApiKey?.trim()) {
+  } else if (useAiForSubtitles && provider === 'claude' && settings.claudeApiKey?.trim()) {
     try {
       return await translateWithClaude({
         text,

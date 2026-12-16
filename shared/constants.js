@@ -8,6 +8,7 @@
     hideNativeCaptions: true,
     showTranslation: true,
     translationProvider: 'free', // 'free' | 'gemini' | 'claude'
+    aiScope: 'both', // 'both' | 'lookup_only'
     geminiApiKey: '',
     geminiModel: 'gemini-2.5-flash',
     claudeApiKey: '',
@@ -18,6 +19,11 @@
     { code: 'free', label: 'Free (Context-Aware Google Translate)' },
     { code: 'gemini', label: 'Gemini AI (Google API Key)' },
     { code: 'claude', label: 'Claude AI (Anthropic API Key)' }
+  ];
+
+  const AI_SCOPES = [
+    { code: 'both', label: 'Subtitles + Word Lookup (Full AI)' },
+    { code: 'lookup_only', label: 'Word Lookup Only (Free Subtitles — Save Cost)' }
   ];
 
   const GEMINI_MODELS = [
@@ -75,6 +81,7 @@
   const api = {
     DEFAULT_SETTINGS,
     TRANSLATION_PROVIDERS,
+    AI_SCOPES,
     GEMINI_MODELS,
     CLAUDE_MODELS,
     TARGET_LANGUAGES,

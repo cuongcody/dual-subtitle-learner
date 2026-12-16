@@ -2,6 +2,7 @@
   const {
     DEFAULT_SETTINGS,
     TRANSLATION_PROVIDERS,
+    AI_SCOPES,
     GEMINI_MODELS,
     CLAUDE_MODELS,
     TARGET_LANGUAGES,
@@ -20,6 +21,8 @@
     targetLang: document.getElementById('target-lang'),
     sourceLang: document.getElementById('source-lang'),
     translationProvider: document.getElementById('translation-provider'),
+    aiScopeWrap: document.getElementById('ai-scope-wrap'),
+    aiScope: document.getElementById('ai-scope'),
     aiConfigGemini: document.getElementById('ai-config-gemini'),
     geminiModel: document.getElementById('gemini-model'),
     geminiApiKey: document.getElementById('gemini-api-key'),
@@ -64,6 +67,7 @@
 
   function syncProviderPanels() {
     const provider = state.settings.translationProvider || 'free';
+    els.aiScopeWrap.hidden = provider === 'free';
     els.aiConfigGemini.hidden = provider !== 'gemini';
     els.aiConfigClaude.hidden = provider !== 'claude';
   }
@@ -73,6 +77,7 @@
     els.targetLang.value = state.settings.targetLang || 'vi';
     els.sourceLang.value = state.settings.sourceLang || 'auto';
     els.translationProvider.value = state.settings.translationProvider || 'free';
+    els.aiScope.value = state.settings.aiScope || 'both';
     els.geminiModel.value = state.settings.geminiModel || 'gemini-2.5-flash';
     els.geminiApiKey.value = state.settings.geminiApiKey || '';
     els.claudeModel.value = state.settings.claudeModel || 'claude-haiku-4-5';
@@ -303,6 +308,9 @@
       saveSettings({ translationProvider: els.translationProvider.value });
       syncProviderPanels();
     });
+    els.aiScope.addEventListener('change', () =>
+      saveSettings({ aiScope: els.aiScope.value })
+    );
     els.geminiModel.addEventListener('change', () =>
       saveSettings({ geminiModel: els.geminiModel.value })
     );
@@ -381,6 +389,7 @@
     populateSelect(els.targetLang, TARGET_LANGUAGES);
     populateSelect(els.sourceLang, SOURCE_LANGUAGES);
     populateSelect(els.translationProvider, TRANSLATION_PROVIDERS);
+    populateSelect(els.aiScope, AI_SCOPES);
     populateSelect(els.geminiModel, GEMINI_MODELS);
     populateSelect(els.claudeModel, CLAUDE_MODELS);
 
