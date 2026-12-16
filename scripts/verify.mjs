@@ -49,6 +49,7 @@ const jsFiles = [
   'shared/constants.js',
   'shared/text-utils.js',
   'background/service-worker.js',
+  'content/page-bridge.js',
   'content/content.js',
   'popup/popup.js'
 ];
@@ -99,5 +100,22 @@ const csv = textUtils.vocabularyToCsv([
 assert.ok(csv.startsWith('\uFEFFWord,Phonetic,'), 'CSV should start with UTF-8 BOM and headers');
 assert.ok(csv.includes('"kiên cường, bền bỉ"'), 'CSV should quote fields with commas');
 assert.ok(csv.includes('"How to Build ""Mental"" Strength"'), 'CSV should escape quotes');
+
+// 7. Unit test parseYouTubeTimedText (JSON3 + XML)
+const json3Sample = JSON.stringify({
+  events: [
+    { tStartMs: 1000, dDurationMs: 2500, segs: [{ utf8: 'Hello ' }, { utf8: 'world!' }] },
+    { tStartMs: 3600, dDurationMs: 2000, segs: [{ utf8: 'Second line' }] }
+  ]
+});
+const parsedJson3 = textUtils.parseYouTubeTimedText(json3Sample);
+assert.equal(parsedJson3.length, 2);
+assert.equal(parsedJson3[0].text, 'Hello world!');
+assert.equal(parsedJson3[0].start, 1);
+
+const xmlSample = '<timedtext format="3"><body><p t="2000" d="1500">It&#39;s &amp; working</p></body></timedtext>';
+const parsedXml = textUtils.parseYouTubeTimedText(xmlSample);
+assert.equal(parsedXml.length, 1);
+assert.equal(parsedXml[0].text, "It's & working");
 
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');

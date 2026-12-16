@@ -38,6 +38,7 @@ const STORAGE_KEYS = {
 
 const MESSAGE_TYPES = {
   TRANSLATE_TEXT: 'DSL_TRANSLATE_TEXT',
+  TRANSLATE_BATCH: 'DSL_TRANSLATE_BATCH',
   LOOKUP_WORD: 'DSL_LOOKUP_WORD',
   SAVE_WORD: 'DSL_SAVE_WORD',
   REMOVE_WORD: 'DSL_REMOVE_WORD',
@@ -322,6 +323,199 @@ async function translateSubtitle(payload) {
 
   const res = await translateFreeWithContext(text, sourceLang, targetLang, previousLines);
   return { ...res, isAi: false };
+}
+
+function buildBatchDialoguePrompt({ cues, targetLang, videoTitle = '' }) {
+  const targetName = getLangName(targetLang);
+  const lines = cues.map((c) => `"${c.id}": ${JSON.stringify(c.text)}`).join('\n');
+  let prompt = `You are a professional subtitle translator. Translate the following consecutive YouTube subtitle lines into natural, idiomatic ${targetName} using the full dialogue context (previous and following lines).\n`;
+  prompt += `Rules:\n- Return ONLY a valid JSON object mapping each exact string ID to its concise ${targetName} subtitle translation.\n- Keep the same keys, do not skip or merge keys, and do not add markdown or commentary.\n`;
+  if (videoTitle) {
+    prompt += `\nVideo title: ${videoTitle}\n`;
+  }
+  prompt += `\nSubtitles JSON:\n{\n${lines}\n}`;
+  return prompt;
+}
+
+function cleanCaptionForFreeTranslate(text) {
+  let s = String(text || '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!s) return '';
+  // Capitalize first letter of lowercase ASR fragments so Google Translate parses grammar better
+  if (/^[a-z]/.test(s)) {
+    s = s[0].toUpperCase() + s.slice(1);
+  }
+  return s;
+}
+
+/**
+ * Split a full translated sentence back across N original cues proportionally by word boundaries.
+ */
+function splitTranslatedAcrossCues(translatedSentence, groupCues) {
+  if (groupCues.length === 1) return [translatedSentence];
+  const words = String(translatedSentence || '').trim().split(/\s+/).filter(Boolean);
+  if (words.length <= groupCues.length) {
+    return groupCues.map((_, i) => words[i] || translatedSentence);
+  }
+
+  const totalSrcLen = groupCues.reduce((sum, c) => sum + Math.max(1, c.text.length), 0);
+  const parts = [];
+  let cursor = 0;
+
+  for (let i = 0; i < groupCues.length; i++) {
+    if (i === groupCues.length - 1) {
+      parts.push(words.slice(cursor).join(' ').trim());
+      break;
+    }
+    const ratio = Math.max(1, groupCues[i].text.length) / totalSrcLen;
+    const remainingSlots = groupCues.length - 1 - i;
+    const maxTake = Math.max(1, words.length - cursor - remainingSlots);
+    const take = Math.max(1, Math.min(maxTake, Math.round(words.length * ratio)));
+    parts.push(words.slice(cursor, cursor + take).join(' ').trim());
+    cursor += take;
+  }
+  return parts;
+}
+
+/**
+ * Context-aware Free batch translation:
+ * Groups consecutive incomplete fragments into complete sentences BEFORE sending to Google Translate
+ * so pronouns, idioms, and grammar translate naturally, then maps back to each cue's timestamp.
+ */
+async function translateBatchFree(cues, sourceLang, targetLang) {
+  const map = {};
+  if (!cues.length) return map;
+
+  // Group fragmented cues into complete sentences (up to 3 cues per merged sentence)
+  const sentenceGroups = [];
+  let currentGroup = [];
+  for (const cue of cues) {
+    currentGroup.push(cue);
+    const trimmed = String(cue.text || '').trim();
+    const endsSentence = /[.!?。！？]$/.test(trimmed);
+    const groupChars = currentGroup.reduce((s, c) => s + c.text.length, 0);
+    if (endsSentence || currentGroup.length >= 3 || groupChars >= 160) {
+      sentenceGroups.push(currentGroup);
+      currentGroup = [];
+    }
+  }
+  if (currentGroup.length > 0) {
+    sentenceGroups.push(currentGroup);
+  }
+
+  const mergedSentences = sentenceGroups.map((grp) =>
+    cleanCaptionForFreeTranslate(grp.map((c) => c.text).join(' '))
+  );
+
+  // Send all merged sentences in ONE request separated by newline
+  const joined = mergedSentences.join('\n');
+  try {
+    const res = await translateGoogleRaw(joined, sourceLang, targetLang);
+    const translatedLines = res.translatedText.split('\n').map((l) => l.trim());
+    if (translatedLines.length === sentenceGroups.length) {
+      for (let g = 0; g < sentenceGroups.length; g++) {
+        const splitParts = splitTranslatedAcrossCues(translatedLines[g], sentenceGroups[g]);
+        for (let i = 0; i < sentenceGroups[g].length; i++) {
+          map[String(sentenceGroups[g][i].id)] = splitParts[i] || translatedLines[g];
+        }
+      }
+      return map;
+    }
+  } catch {
+    // Fall back to per-group translation
+  }
+
+  await Promise.all(
+    sentenceGroups.map(async (grp, g) => {
+      try {
+        const r = await translateGoogleRaw(mergedSentences[g], sourceLang, targetLang);
+        const splitParts = splitTranslatedAcrossCues(r.translatedText, grp);
+        for (let i = 0; i < grp.length; i++) {
+          map[String(grp[i].id)] = splitParts[i] || r.translatedText;
+        }
+      } catch {
+        for (const c of grp) map[String(c.id)] = '';
+      }
+    })
+  );
+  return map;
+}
+
+/**
+ * Translate a batch of 15-25 consecutive subtitle cues in ONE API call for 0ms prefetching.
+ */
+async function translateBatch(payload) {
+  const settings = await getSettings();
+  const cues = Array.isArray(payload?.cues) ? payload.cues.slice(0, 30) : [];
+  if (cues.length === 0) return { translations: {}, isAi: false, provider: 'free' };
+
+  const sourceLang = payload?.sourceLang || settings.sourceLang || 'auto';
+  const targetLang = payload?.targetLang || settings.targetLang || 'vi';
+  const videoTitle = String(payload?.videoTitle || '').trim();
+  const provider = settings.translationProvider || 'free';
+  const useAiForSubtitles = (settings.aiScope || 'both') === 'both';
+
+  if (useAiForSubtitles && provider === 'gemini' && settings.geminiApiKey?.trim()) {
+    try {
+      const model = resolveModelId('gemini', settings);
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.geminiApiKey.trim())}`;
+      const prompt = buildBatchDialoguePrompt({ cues, targetLang, videoTitle });
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { temperature: 0.2, maxOutputTokens: 4096 }
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const raw = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+        const parsed = extractJsonObject(raw);
+        if (parsed && Object.keys(parsed).length > 0) {
+          return { translations: parsed, isAi: true, provider: 'gemini' };
+        }
+      }
+    } catch (err) {
+      console.warn('[DSL] Gemini batch failed, falling back to free:', err?.message);
+    }
+  } else if (useAiForSubtitles && provider === 'claude' && settings.claudeApiKey?.trim()) {
+    try {
+      const model = resolveModelId('claude', settings);
+      const prompt = buildBatchDialoguePrompt({ cues, targetLang, videoTitle });
+      const res = await fetch('https://api.anthropic.com/v1/messages', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-api-key': settings.claudeApiKey.trim(),
+          'anthropic-version': '2023-06-01',
+          'anthropic-dangerous-direct-browser-access': 'true'
+        },
+        body: JSON.stringify({
+          model,
+          max_tokens: 4096,
+          messages: [{ role: 'user', content: prompt }]
+        })
+      });
+      if (res.ok) {
+        const data = await res.json();
+        const raw = Array.isArray(data?.content)
+          ? data.content.filter((b) => b.type === 'text').map((b) => b.text).join('')
+          : '';
+        const parsed = extractJsonObject(raw);
+        if (parsed && Object.keys(parsed).length > 0) {
+          return { translations: parsed, isAi: true, provider: 'claude' };
+        }
+      }
+    } catch (err) {
+      console.warn('[DSL] Claude batch failed, falling back to free:', err?.message);
+    }
+  }
+
+  const translations = await translateBatchFree(cues, sourceLang, targetLang);
+  return { translations, isAi: false, provider: 'free' };
 }
 
 /**
@@ -634,6 +828,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
       switch (message?.type) {
         case MESSAGE_TYPES.TRANSLATE_TEXT: {
           const result = await translateSubtitle(message.payload || {});
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.TRANSLATE_BATCH: {
+          const result = await translateBatch(message.payload || {});
           sendResponse({ ok: true, data: result });
           break;
         }

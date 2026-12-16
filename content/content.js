@@ -3,11 +3,12 @@
   globalThis.__DSL_CONTENT_LOADED__ = true;
 
   const { DEFAULT_SETTINGS, STORAGE_KEYS, MESSAGE_TYPES } = globalThis.DSL_CONSTANTS;
-  const { normalizeSubtitleText, tokenizeSubtitle } = globalThis.DSL_TEXT_UTILS;
+  const { normalizeSubtitleText, tokenizeSubtitle, parseYouTubeTimedText } = globalThis.DSL_TEXT_UTILS;
 
-  const MAX_CACHE_SIZE = 400;
-  const FREE_DEBOUNCE_MS = 110;
-  const AI_DEBOUNCE_MS = 350;
+  const MAX_CACHE_SIZE = 1500;
+  const PREFETCH_WINDOW_SIZE = 15;
+  const FREE_DEBOUNCE_MS = 100;
+  const AI_DEBOUNCE_MS = 320;
 
   const state = {
     settings: { ...DEFAULT_SETTINGS },
@@ -22,6 +23,12 @@
     sourceLineEl: null,
     targetLineEl: null,
     popoverEl: null,
+    progressEl: null,
+    progressRingEl: null,
+    progressTextEl: null,
+    progressTooltipTitleEl: null,
+    progressTooltipMetaEl: null,
+    progressTooltipHintEl: null,
     playerToggleBtn: null,
     captionObserver: null,
     playerClassObserver: null,
@@ -29,6 +36,13 @@
     currentTranslatedText: '',
     currentTranslationIsAi: false,
     recentLines: [], // rolling buffer of previous finalized subtitle lines
+    timelineVideoId: '',
+    timelineCues: [], // full captured video cues: [{ id, start, end, text }]
+    activeTimelineIndex: -1,
+    prefetchedWindows: new Set(),
+    prefetchGeneration: 0,
+    prefetchRunning: false,
+    prefetchPausedByUser: false,
     lastRenderedSourceText: '',
     lastSavedWordsVersion: 0,
     savedWordsVersion: 0,
@@ -90,6 +104,164 @@
 
     .dsl-mobile-pill[hidden] {
       display: none;
+    }
+
+    /* Circular AI Translation Progress Indicator + Hover Tooltip */
+    .dsl-progress-wrap {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      z-index: 68;
+      pointer-events: auto;
+      display: inline-flex;
+      flex-direction: column;
+      align-items: flex-end;
+    }
+
+    .dsl-progress-wrap[hidden] {
+      display: none;
+    }
+
+    .dsl-progress-pill {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(12, 14, 20, 0.84);
+      color: #f9fafb;
+      border-radius: 999px;
+      padding: 4px 10px 4px 6px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11.5px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+      transition: opacity 0.2s ease, border-color 0.2s ease;
+    }
+
+    .dsl-progress-pill:hover,
+    .dsl-progress-pill:focus-visible {
+      border-color: rgba(165, 180, 252, 0.8);
+      outline: none;
+    }
+
+    .dsl-progress-wrap.is-done .dsl-progress-pill {
+      border-color: rgba(52, 211, 153, 0.6);
+    }
+
+    .dsl-progress-wrap.is-working .dsl-ring-fg {
+      stroke: #a5b4fc;
+    }
+
+    .dsl-progress-wrap.is-paused .dsl-progress-pill {
+      opacity: 0.7;
+    }
+
+    .dsl-progress-tooltip {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 260px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+      color: #f8fafc;
+      font-size: 12px;
+      line-height: 1.4;
+      text-align: left;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+
+    .dsl-progress-wrap:hover .dsl-progress-tooltip,
+    .dsl-progress-wrap:focus-within .dsl-progress-tooltip {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .dsl-tt-title {
+      font-weight: 700;
+      color: #ffffff;
+      margin-bottom: 3px;
+    }
+
+    .dsl-tt-meta {
+      color: #fde68a;
+      font-size: 11.5px;
+      margin-bottom: 6px;
+    }
+
+    .dsl-tt-desc {
+      color: #cbd5e1;
+      font-size: 11.5px;
+      margin-bottom: 5px;
+    }
+
+    .dsl-tt-hint {
+      color: #a5b4fc;
+      font-size: 11px;
+      font-weight: 600;
+    }
+
+    .dsl-ring-svg {
+      width: 20px;
+      height: 20px;
+      transform: rotate(-90deg);
+      flex-shrink: 0;
+    }
+
+    .dsl-ring-bg {
+      fill: none;
+      stroke: rgba(255, 255, 255, 0.18);
+      stroke-width: 2.5;
+    }
+
+    .dsl-ring-fg {
+      fill: none;
+      stroke: #818cf8;
+      stroke-width: 2.5;
+      stroke-linecap: round;
+      transition: stroke-dashoffset 0.25s ease, stroke 0.25s ease;
+    }
+
+    .dsl-progress-wrap.is-done .dsl-ring-fg {
+      stroke: #34d399;
+    }
+
+    .dsl-progress-label {
+      color: #e0e7ff;
+      letter-spacing: 0.02em;
+    }
+
+    .dsl-progress-wrap.is-done .dsl-progress-label {
+      color: #6ee7b7;
+    }
+
+    @media (max-width: 768px) {
+      .dsl-progress-wrap {
+        top: 6px;
+        left: 6px;
+        right: auto;
+        align-items: flex-start;
+      }
+      .dsl-progress-pill {
+        padding: 3px 8px 3px 5px;
+        font-size: 10.5px;
+      }
+      .dsl-progress-tooltip {
+        left: 0;
+        right: auto;
+        width: 230px;
+      }
+      .dsl-ring-svg {
+        width: 16px;
+        height: 16px;
+      }
     }
 
     .dsl-stage.is-controls-hidden {
@@ -648,12 +820,88 @@
       }
     });
 
-    shadow.append(styleEl, mobilePill, stage, popover);
+    // Circular translation progress indicator with first-time user hover tooltip
+    const progressWrap = document.createElement('div');
+    progressWrap.className = 'dsl-progress-wrap';
+    progressWrap.hidden = true;
+
+    const progressBtn = document.createElement('button');
+    progressBtn.type = 'button';
+    progressBtn.className = 'dsl-progress-pill';
+    progressBtn.setAttribute('aria-label', 'Subtitle pre-translation progress');
+
+    const svgNS = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(svgNS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('class', 'dsl-ring-svg');
+    svg.setAttribute('aria-hidden', 'true');
+
+    const bgCircle = document.createElementNS(svgNS, 'circle');
+    bgCircle.setAttribute('cx', '12');
+    bgCircle.setAttribute('cy', '12');
+    bgCircle.setAttribute('r', '9.5');
+    bgCircle.setAttribute('class', 'dsl-ring-bg');
+
+    const fgCircle = document.createElementNS(svgNS, 'circle');
+    fgCircle.setAttribute('cx', '12');
+    fgCircle.setAttribute('cy', '12');
+    fgCircle.setAttribute('r', '9.5');
+    fgCircle.setAttribute('class', 'dsl-ring-fg');
+    const circumference = 2 * Math.PI * 9.5;
+    fgCircle.setAttribute('stroke-dasharray', String(circumference.toFixed(2)));
+    fgCircle.setAttribute('stroke-dashoffset', String(circumference.toFixed(2)));
+
+    svg.append(bgCircle, fgCircle);
+
+    const progressText = document.createElement('span');
+    progressText.className = 'dsl-progress-label';
+    progressText.textContent = '0%';
+
+    progressBtn.append(svg, progressText);
+    progressBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      state.prefetchPausedByUser = !state.prefetchPausedByUser;
+      updateTranslationProgressUI();
+      if (!state.prefetchPausedByUser) {
+        ensurePrefetchLoopRunning();
+      }
+    });
+
+    const tooltip = document.createElement('div');
+    tooltip.className = 'dsl-progress-tooltip';
+    tooltip.setAttribute('role', 'tooltip');
+
+    const ttTitle = document.createElement('div');
+    ttTitle.className = 'dsl-tt-title';
+    ttTitle.textContent = 'Subtitle Pre-Translation';
+
+    const ttMeta = document.createElement('div');
+    ttMeta.className = 'dsl-tt-meta';
+
+    const ttDesc = document.createElement('div');
+    ttDesc.className = 'dsl-tt-desc';
+    ttDesc.textContent =
+      'Translates upcoming lines ahead of playback for instant 0ms dual subtitles (continues even while paused).';
+
+    const ttHint = document.createElement('div');
+    ttHint.className = 'dsl-tt-hint';
+    ttHint.textContent = 'Click this ring to pause or resume background translation.';
+
+    tooltip.append(ttTitle, ttMeta, ttDesc, ttHint);
+    progressWrap.append(progressBtn, tooltip);
+
+    shadow.append(styleEl, mobilePill, progressWrap, stage, popover);
     playerEl.appendChild(host);
 
     state.hostEl = host;
     state.shadowRoot = shadow;
     state.mobilePillBtn = mobilePill;
+    state.progressEl = progressWrap;
+    state.progressRingEl = fgCircle;
+    state.progressTextEl = progressText;
+    state.progressTooltipTitleEl = ttTitle;
+    state.progressTooltipMetaEl = ttMeta;
+    state.progressTooltipHintEl = ttHint;
     state.overlayRoot = stage;
     state.sourceLineEl = sourceLine;
     state.targetLineEl = targetLine;
@@ -661,6 +909,7 @@
 
     syncControlsVisibility();
     syncPlayerToggleButton();
+    updateTranslationProgressUI();
   }
 
   function syncControlsVisibility() {
@@ -860,6 +1109,322 @@
     }
   }
 
+  function isNativeCcActive() {
+    if (!state.playerEl) return true;
+    const ccBtn = state.playerEl.querySelector('.ytp-subtitles-button');
+    if (ccBtn) {
+      const pressed = ccBtn.getAttribute('aria-pressed');
+      if (pressed === 'false') return false;
+    }
+    return true;
+  }
+
+  function findExactTimelineCueIndex(time) {
+    const cues = state.timelineCues;
+    if (!cues.length) return -1;
+    let lo = 0;
+    let hi = cues.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (time < cues[mid].start) {
+        hi = mid - 1;
+      } else if (time > cues[mid].end) {
+        lo = mid + 1;
+      } else {
+        return mid;
+      }
+    }
+    return -1;
+  }
+
+  function findTimelineCueIndex(time) {
+    const cues = state.timelineCues;
+    if (!cues.length) return -1;
+    let lo = 0;
+    let hi = cues.length - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (time < cues[mid].start) {
+        hi = mid - 1;
+      } else if (time > cues[mid].end) {
+        lo = mid + 1;
+      } else {
+        return mid;
+      }
+    }
+    return Math.min(cues.length - 1, Math.max(0, lo));
+  }
+
+  function updateTranslationProgressUI() {
+    if (!state.progressEl || !state.progressRingEl || !state.progressTextEl) return;
+
+    const total = state.timelineCues.length;
+    if (!state.settings.enabled || !state.settings.showTranslation || total === 0) {
+      state.progressEl.hidden = true;
+      return;
+    }
+
+    const useAi = isFullAiMode();
+    const stage = useAi ? 'ai' : 'free';
+    let translatedCount = 0;
+    for (const cue of state.timelineCues) {
+      if (state.translationCache.has(getCacheKey(cue.text, stage))) {
+        translatedCount++;
+      }
+    }
+
+    const pct = Math.min(100, Math.round((translatedCount / total) * 100));
+    const circumference = 2 * Math.PI * 9.5;
+    const offset = circumference * (1 - pct / 100);
+
+    state.progressEl.hidden = false;
+    state.progressEl.classList.toggle('is-done', pct >= 100);
+    state.progressEl.classList.toggle('is-working', state.prefetchRunning && pct < 100);
+    state.progressEl.classList.toggle('is-paused', state.prefetchPausedByUser && pct < 100);
+    state.progressRingEl.setAttribute('stroke-dashoffset', String(offset.toFixed(2)));
+    const prefix = state.prefetchPausedByUser && pct < 100 ? '⏸ ' : useAi ? '✦ ' : '';
+    state.progressTextEl.textContent = `${prefix}${pct}%`;
+
+    const engineLabel = useAi
+      ? state.settings.translationProvider === 'claude'
+        ? 'Claude AI'
+        : 'Gemini AI'
+      : 'Free (Context-Aware)';
+
+    if (state.progressTooltipTitleEl) {
+      state.progressTooltipTitleEl.textContent =
+        pct >= 100
+          ? 'All Subtitles Pre-Translated'
+          : state.prefetchPausedByUser
+            ? 'Background Translation Paused'
+            : 'Pre-Translating Subtitles…';
+    }
+    if (state.progressTooltipMetaEl) {
+      state.progressTooltipMetaEl.textContent = `${engineLabel} · ${translatedCount} / ${total} lines (${pct}%)`;
+    }
+    if (state.progressTooltipHintEl) {
+      state.progressTooltipHintEl.textContent =
+        pct >= 100
+          ? '100% cached — instant 0ms playback & scrubbing.'
+          : state.prefetchPausedByUser
+            ? 'Click this ring to resume background translation.'
+            : 'Click this ring anytime to pause background translation.';
+    }
+  }
+
+  function pickNextPendingWindow() {
+    const total = state.timelineCues.length;
+    if (!total) return -1;
+    const totalWindows = Math.ceil(total / PREFETCH_WINDOW_SIZE);
+    const stage = isFullAiMode() ? 'ai' : 'free';
+    const currentTime = state.videoEl ? state.videoEl.currentTime : 0;
+    const curIdx = findTimelineCueIndex(currentTime);
+    const startWin = Math.floor(Math.max(0, curIdx) / PREFETCH_WINDOW_SIZE);
+
+    // Search forward from current playback position, then wrap around from 0
+    for (let offset = 0; offset < totalWindows; offset++) {
+      const w = (startWin + offset) % totalWindows;
+      const winKey = `${state.prefetchGeneration}|${stage}|${state.settings.targetLang}|${w}`;
+      if (state.prefetchedWindows.has(winKey)) continue;
+
+      const s = w * PREFETCH_WINDOW_SIZE;
+      const e = Math.min(total, s + PREFETCH_WINDOW_SIZE);
+      for (let i = s; i < e; i++) {
+        if (!state.translationCache.has(getCacheKey(state.timelineCues[i].text, stage))) {
+          return w;
+        }
+      }
+      state.prefetchedWindows.add(winKey);
+    }
+    return -1;
+  }
+
+  async function ensurePrefetchLoopRunning() {
+    if (state.prefetchRunning || state.prefetchPausedByUser) return;
+    if (!state.settings.enabled || !state.settings.showTranslation || !state.timelineCues.length) return;
+
+    state.prefetchRunning = true;
+    const gen = state.prefetchGeneration;
+    updateTranslationProgressUI();
+
+    try {
+      while (
+        gen === state.prefetchGeneration &&
+        !state.prefetchPausedByUser &&
+        state.settings.enabled &&
+        state.settings.showTranslation
+      ) {
+        const nextWin = pickNextPendingWindow();
+        if (nextWin === -1) break;
+
+        const ok = await prefetchWindow(nextWin);
+        if (gen !== state.prefetchGeneration) break;
+        updateTranslationProgressUI();
+
+        // Short breather between batches to avoid rate limits (longer pause if an error occurred)
+        await new Promise((r) => setTimeout(r, ok ? 250 : 2500));
+      }
+    } finally {
+      state.prefetchRunning = false;
+      updateTranslationProgressUI();
+    }
+  }
+
+  async function prefetchWindow(windowIndex) {
+    if (!state.settings.enabled || !state.settings.showTranslation) return false;
+    if (!state.timelineCues.length || windowIndex < 0) return false;
+
+    const start = windowIndex * PREFETCH_WINDOW_SIZE;
+    if (start >= state.timelineCues.length) return true;
+    const end = Math.min(state.timelineCues.length, start + PREFETCH_WINDOW_SIZE);
+
+    const wantAi = isFullAiMode();
+    const stage = wantAi ? 'ai' : 'free';
+    const winKey = `${state.prefetchGeneration}|${stage}|${state.settings.targetLang}|${windowIndex}`;
+
+    const batch = [];
+    for (let i = start; i < end; i++) {
+      const cue = state.timelineCues[i];
+      if (!state.translationCache.has(getCacheKey(cue.text, stage))) {
+        batch.push({ id: cue.id, text: cue.text });
+      }
+    }
+    if (batch.length === 0) {
+      state.prefetchedWindows.add(winKey);
+      return true;
+    }
+
+    const gen = state.prefetchGeneration;
+    const response = await sendMessage(MESSAGE_TYPES.TRANSLATE_BATCH, {
+      cues: batch,
+      sourceLang: state.settings.sourceLang,
+      targetLang: state.settings.targetLang,
+      videoTitle: getCurrentVideoTitle()
+    });
+
+    if (gen !== state.prefetchGeneration) return false;
+    if (!response?.ok || !response.data?.translations) {
+      return false;
+    }
+
+    const map = response.data.translations;
+    const resultStage = response.data.isAi ? 'ai' : 'free';
+    let stored = 0;
+
+    for (const item of batch) {
+      const translated = String(map[String(item.id)] || '').trim();
+      if (!translated) continue;
+      stored++;
+      setCache(getCacheKey(item.text, resultStage), translated);
+      if (state.currentSourceText === item.text) {
+        state.currentTranslatedText = translated;
+        state.currentTranslationIsAi = Boolean(response.data.isAi);
+        scheduleRender();
+      }
+    }
+
+    // Only mark window complete if we got the requested provider (or Free mode)
+    if (!wantAi || (response.data.isAi && stored > 0)) {
+      state.prefetchedWindows.add(winKey);
+      return true;
+    }
+    return false;
+  }
+
+  function triggerPrefetchAroundCurrentTime() {
+    if (!state.timelineCues.length || state.prefetchPausedByUser) return;
+    ensurePrefetchLoopRunning();
+  }
+
+  function syncFromTimeline() {
+    if (!state.timelineCues.length || !state.videoEl) return false;
+    if (state.timelineVideoId !== getCurrentVideoId()) return false;
+
+    // Respect user turning YouTube CC off
+    if (!isNativeCcActive()) {
+      if (state.currentSourceText) {
+        state.currentSourceText = '';
+        state.currentTranslatedText = '';
+        state.currentTranslationIsAi = false;
+        state.activeTimelineIndex = -1;
+        scheduleRender();
+      }
+      return true;
+    }
+
+    const currentTime = state.videoEl.currentTime;
+    const idx = findExactTimelineCueIndex(currentTime);
+    const cue = idx >= 0 ? state.timelineCues[idx] : null;
+    const nextText = cue ? cue.text : '';
+
+    triggerPrefetchAroundCurrentTime();
+
+    if (idx === state.activeTimelineIndex && nextText === state.currentSourceText) {
+      // Check if background batch translation just finished for the currently displayed cue
+      if (nextText && !state.currentTranslatedText) {
+        const stage = isFullAiMode() ? 'ai' : 'free';
+        const cached = state.translationCache.get(getCacheKey(nextText, stage));
+        if (cached) {
+          state.currentTranslatedText = cached;
+          state.currentTranslationIsAi = stage === 'ai';
+          scheduleRender();
+        }
+      }
+      return true;
+    }
+
+    if (state.currentSourceText && state.currentSourceText !== nextText) {
+      pushRecentLine(state.currentSourceText);
+    }
+
+    state.activeTimelineIndex = idx;
+    state.currentSourceText = nextText;
+
+    if (!nextText) {
+      state.currentTranslatedText = '';
+      state.currentTranslationIsAi = false;
+      scheduleRender();
+      return true;
+    }
+
+    const useAi = isFullAiMode();
+    const stage = useAi ? 'ai' : 'free';
+    const key = getCacheKey(nextText, stage);
+
+    if (state.translationCache.has(key)) {
+      // 0ms instant hit — no mid-reading replacement flicker!
+      state.currentTranslatedText = state.translationCache.get(key);
+      state.currentTranslationIsAi = useAi;
+      scheduleRender();
+      return true;
+    }
+
+    // Not yet prefetched (e.g. user just opened video or scrubbed far ahead):
+    // Keep clean loading state while batch prefetch finishes (no Free->AI flicker!)
+    state.currentTranslatedText = '';
+    state.currentTranslationIsAi = false;
+    scheduleRender();
+    return true;
+  }
+
+  function handleCapturedTimedText(url, body) {
+    const currentVid = getCurrentVideoId();
+    if (!currentVid) return;
+    if (url && url.includes('v=') && !url.includes(`v=${currentVid}`)) return;
+
+    const cues = parseYouTubeTimedText(body);
+    if (cues.length < 2) return;
+
+    state.timelineVideoId = currentVid;
+    state.timelineCues = cues;
+    state.activeTimelineIndex = -1;
+    state.prefetchedWindows.clear();
+    state.prefetchGeneration++;
+    updateTranslationProgressUI();
+    triggerPrefetchAroundCurrentTime();
+    syncFromTimeline();
+  }
+
   function extractCaptionText() {
     if (!state.playerEl) return '';
     const container =
@@ -898,6 +1463,10 @@
   }
 
   function handleCaptionMutation() {
+    // Primary path: drive directly from captured full timeline (0ms AI hits, zero flicker!)
+    if (syncFromTimeline()) return;
+
+    // Fallback path (livestreams or before /api/timedtext is captured): read live DOM captions
     const nextText = extractCaptionText();
     if (nextText === state.currentSourceText) return;
 
@@ -921,7 +1490,10 @@
     const aiKey = useAi ? getCacheKey(nextText, 'ai') : '';
     const freeKey = getCacheKey(nextText, 'free');
 
-    // Best case: AI translation already cached -> 0ms instant!
+    // Trigger background batch prefetch for upcoming cues (~1-2 min ahead)
+    triggerPrefetchAroundCurrentTime();
+
+    // Best case: AI translation already cached (from prefetch or previous view) -> 0ms instant!
     if (useAi && state.translationCache.has(aiKey)) {
       clearTimeout(state.debounceTimer);
       clearTimeout(state.aiDebounceTimer);
@@ -1383,6 +1955,15 @@
     }
   });
 
+  // Receive full subtitle tracks passively captured by page-bridge.js (MAIN world)
+  window.addEventListener('message', (event) => {
+    if (event.source !== window) return;
+    const data = event.data;
+    if (data?.source === 'DSL_PAGE_BRIDGE' && data?.type === 'TIMEDTEXT') {
+      handleCapturedTimedText(data.url, data.body);
+    }
+  });
+
   // React to settings or vocabulary changes from Popup in real time
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
@@ -1403,13 +1984,19 @@
         (prevTarget !== state.settings.targetLang ||
           prevSource !== state.settings.sourceLang ||
           prevProvider !== state.settings.translationProvider ||
-          prevScope !== state.settings.aiScope) &&
-        state.currentSourceText
+          prevScope !== state.settings.aiScope)
       ) {
-        state.currentTranslatedText = '';
-        state.currentTranslationIsAi = false;
-        requestTranslation(state.currentSourceText);
+        state.prefetchedWindows.clear();
+        state.prefetchGeneration++;
+        updateTranslationProgressUI();
+        triggerPrefetchAroundCurrentTime();
+        if (state.currentSourceText) {
+          state.currentTranslatedText = '';
+          state.currentTranslationIsAi = false;
+          requestTranslation(state.currentSourceText);
+        }
       }
+      updateTranslationProgressUI();
       scheduleRender();
     }
 
@@ -1430,7 +2017,15 @@
     closeWordPopover();
     state.currentSourceText = '';
     state.currentTranslatedText = '';
+    state.currentTranslationIsAi = false;
     state.recentLines = [];
+    // Reset timeline on navigation
+    state.timelineVideoId = '';
+    state.timelineCues = [];
+    state.activeTimelineIndex = -1;
+    state.prefetchedWindows.clear();
+    state.prefetchGeneration++;
+    updateTranslationProgressUI();
     setTimeout(findAndAttachPlayer, 300);
   });
 
@@ -1438,12 +2033,11 @@
     await loadInitialState();
     findAndAttachPlayer();
 
-    // Lightweight 150ms caption sync (only reads DOM while video is playing, <0.05ms/tick)
-    // Guarantees captions are never missed even if YouTube moves or replaces caption containers.
+    // Lightweight 100ms timeline/caption sync (<0.02ms/tick)
     state.captionPollTimer = setInterval(() => {
       if (!state.settings.enabled || !state.playerEl?.isConnected) return;
       handleCaptionMutation();
-    }, 150);
+    }, 100);
 
     // Lightweight periodic check only when player or caption container isn't attached yet
     state.attachPollTimer = setInterval(() => {
