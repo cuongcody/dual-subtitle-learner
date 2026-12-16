@@ -119,6 +119,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 1.2.0 | 2026-12-16 | Progressive 2-stage translation (instant Free preview + seamless Claude/Gemini AI upgrade with ✦ badge), latest Claude 5.x & Gemini 3.8 model list + custom model ID support, resilient caption polling and dead-context auto-teardown. | Draft |
 | 1.1.1 | 2026-12-16 | Added AI Usage Scope selector (`Subtitles + Word Lookup` vs `Word Lookup Only` hybrid mode) for personal local usage. | Draft |
 | 1.1.0 | 2026-12-14 | Context-aware translation engine: rolling 3-line context for free mode, plus optional Bring-Your-Own-Key Gemini AI and Claude AI modes for idiomatic subtitle translation and contextual word/idiom explanations. | Draft |
 | 1.0.1 | 2026-12-14 | Major Windows Chrome performance optimization: removed GPU-heavy backdrop-filter over video, scoped MutationObserver strictly to caption container, avoided redundant DOM rebuilds. | Draft |

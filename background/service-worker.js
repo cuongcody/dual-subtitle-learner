@@ -9,9 +9,11 @@ const DEFAULT_SETTINGS = {
   translationProvider: 'free',
   aiScope: 'both',
   geminiApiKey: '',
-  geminiModel: 'gemini-2.5-flash',
+  geminiModel: 'gemini-3.8-flash',
+  geminiCustomModel: '',
   claudeApiKey: '',
-  claudeModel: 'claude-haiku-4-5'
+  claudeModel: 'claude-haiku-5-5',
+  claudeCustomModel: ''
 };
 
 const LANGUAGE_NAMES = {
@@ -168,11 +170,31 @@ function buildSubtitlePrompt({ text, targetLang, previousLines = [], videoTitle 
   return prompt;
 }
 
+function resolveModelId(provider, settings) {
+  if (provider === 'gemini') {
+    if (settings.geminiModel === 'custom' && settings.geminiCustomModel?.trim()) {
+      return settings.geminiCustomModel.trim();
+    }
+    return settings.geminiModel && settings.geminiModel !== 'custom'
+      ? settings.geminiModel
+      : 'gemini-3.8-flash';
+  }
+  if (provider === 'claude') {
+    if (settings.claudeModel === 'custom' && settings.claudeCustomModel?.trim()) {
+      return settings.claudeCustomModel.trim();
+    }
+    return settings.claudeModel && settings.claudeModel !== 'custom'
+      ? settings.claudeModel
+      : 'claude-haiku-5-5';
+  }
+  return '';
+}
+
 /**
  * Translate subtitle using Google Gemini API.
  */
 async function translateWithGemini({ text, targetLang, previousLines, videoTitle, apiKey, model }) {
-  const chosenModel = model || 'gemini-2.5-flash';
+  const chosenModel = model || 'gemini-3.8-flash';
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const prompt = buildSubtitlePrompt({ text, targetLang, previousLines, videoTitle });
 
@@ -207,7 +229,7 @@ async function translateWithGemini({ text, targetLang, previousLines, videoTitle
  * Translate subtitle using Anthropic Claude API.
  */
 async function translateWithClaude({ text, targetLang, previousLines, videoTitle, apiKey, model }) {
-  const chosenModel = model || 'claude-haiku-4-5';
+  const chosenModel = model || 'claude-haiku-5-5';
   const prompt = buildSubtitlePrompt({ text, targetLang, previousLines, videoTitle });
 
   const response = await fetch('https://api.anthropic.com/v1/messages', {
@@ -220,8 +242,7 @@ async function translateWithClaude({ text, targetLang, previousLines, videoTitle
     },
     body: JSON.stringify({
       model: chosenModel,
-      max_tokens: 200,
-      temperature: 0.2,
+      max_tokens: 512,
       messages: [{ role: 'user', content: prompt }]
     })
   });
@@ -241,12 +262,14 @@ async function translateWithClaude({ text, targetLang, previousLines, videoTitle
 }
 
 /**
- * Unified subtitle translation dispatcher with graceful fallback to Free Context mode.
+ * Unified subtitle translation dispatcher supporting progressive 2-stage translation:
+ * - forceProvider: 'free' -> fast context-aware Google Translate preview (~120ms)
+ * - forceProvider: 'ai'   -> Claude/Gemini contextual upgrade (returns empty on failure so preview stays)
  */
 async function translateSubtitle(payload) {
   const settings = await getSettings();
   const text = String(payload?.text || '').trim();
-  if (!text) return { translatedText: '', detectedLang: payload?.sourceLang || 'auto', provider: 'free' };
+  if (!text) return { translatedText: '', detectedLang: payload?.sourceLang || 'auto', provider: 'free', isAi: false };
 
   const sourceLang = payload?.sourceLang || settings.sourceLang || 'auto';
   const targetLang = payload?.targetLang || settings.targetLang || 'vi';
@@ -254,36 +277,51 @@ async function translateSubtitle(payload) {
   const videoTitle = String(payload?.videoTitle || '').trim();
   const provider = settings.translationProvider || 'free';
   const useAiForSubtitles = (settings.aiScope || 'both') === 'both';
+  const forceProvider = payload?.forceProvider || '';
+
+  if (forceProvider === 'free') {
+    const res = await translateFreeWithContext(text, sourceLang, targetLang, previousLines);
+    return { ...res, isAi: false };
+  }
 
   if (useAiForSubtitles && provider === 'gemini' && settings.geminiApiKey?.trim()) {
     try {
-      return await translateWithGemini({
+      const res = await translateWithGemini({
         text,
         targetLang,
         previousLines,
         videoTitle,
         apiKey: settings.geminiApiKey.trim(),
-        model: settings.geminiModel
+        model: resolveModelId('gemini', settings)
       });
+      return { ...res, isAi: true };
     } catch (err) {
-      console.warn('[DSL] Gemini failed, falling back to free:', err?.message);
+      console.warn('[DSL] Gemini failed:', err?.message);
+      if (forceProvider === 'ai') return { translatedText: '', provider: 'gemini', isAi: false };
     }
   } else if (useAiForSubtitles && provider === 'claude' && settings.claudeApiKey?.trim()) {
     try {
-      return await translateWithClaude({
+      const res = await translateWithClaude({
         text,
         targetLang,
         previousLines,
         videoTitle,
         apiKey: settings.claudeApiKey.trim(),
-        model: settings.claudeModel
+        model: resolveModelId('claude', settings)
       });
+      return { ...res, isAi: true };
     } catch (err) {
-      console.warn('[DSL] Claude failed, falling back to free:', err?.message);
+      console.warn('[DSL] Claude failed:', err?.message);
+      if (forceProvider === 'ai') return { translatedText: '', provider: 'claude', isAi: false };
     }
   }
 
-  return await translateFreeWithContext(text, sourceLang, targetLang, previousLines);
+  if (forceProvider === 'ai') {
+    return { translatedText: '', provider: 'free', isAi: false };
+  }
+
+  const res = await translateFreeWithContext(text, sourceLang, targetLang, previousLines);
+  return { ...res, isAi: false };
 }
 
 /**
@@ -307,7 +345,7 @@ async function fetchAiWordContext({ word, contextSentence, previousLines = [], v
 
   try {
     if (provider === 'gemini' && settings.geminiApiKey?.trim()) {
-      const model = settings.geminiModel || 'gemini-2.5-flash';
+      const model = resolveModelId('gemini', settings);
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.geminiApiKey.trim())}`;
       const res = await fetch(url, {
         method: 'POST',
@@ -325,7 +363,7 @@ async function fetchAiWordContext({ word, contextSentence, previousLines = [], v
     }
 
     if (provider === 'claude' && settings.claudeApiKey?.trim()) {
-      const model = settings.claudeModel || 'claude-haiku-4-5';
+      const model = resolveModelId('claude', settings);
       const res = await fetch('https://api.anthropic.com/v1/messages', {
         method: 'POST',
         headers: {
@@ -336,8 +374,7 @@ async function fetchAiWordContext({ word, contextSentence, previousLines = [], v
         },
         body: JSON.stringify({
           model,
-          max_tokens: 250,
-          temperature: 0.2,
+          max_tokens: 512,
           messages: [{ role: 'user', content: prompt }]
         })
       });

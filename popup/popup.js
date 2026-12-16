@@ -25,11 +25,15 @@
     aiScope: document.getElementById('ai-scope'),
     aiConfigGemini: document.getElementById('ai-config-gemini'),
     geminiModel: document.getElementById('gemini-model'),
+    geminiCustomModelWrap: document.getElementById('gemini-custom-model-wrap'),
+    geminiCustomModel: document.getElementById('gemini-custom-model'),
     geminiApiKey: document.getElementById('gemini-api-key'),
     btnTestGemini: document.getElementById('btn-test-gemini'),
     geminiTestStatus: document.getElementById('gemini-test-status'),
     aiConfigClaude: document.getElementById('ai-config-claude'),
     claudeModel: document.getElementById('claude-model'),
+    claudeCustomModelWrap: document.getElementById('claude-custom-model-wrap'),
+    claudeCustomModel: document.getElementById('claude-custom-model'),
     claudeApiKey: document.getElementById('claude-api-key'),
     btnTestClaude: document.getElementById('btn-test-claude'),
     claudeTestStatus: document.getElementById('claude-test-status'),
@@ -70,6 +74,8 @@
     els.aiScopeWrap.hidden = provider === 'free';
     els.aiConfigGemini.hidden = provider !== 'gemini';
     els.aiConfigClaude.hidden = provider !== 'claude';
+    els.geminiCustomModelWrap.hidden = els.geminiModel.value !== 'custom';
+    els.claudeCustomModelWrap.hidden = els.claudeModel.value !== 'custom';
   }
 
   function syncSettingsUI() {
@@ -78,9 +84,11 @@
     els.sourceLang.value = state.settings.sourceLang || 'auto';
     els.translationProvider.value = state.settings.translationProvider || 'free';
     els.aiScope.value = state.settings.aiScope || 'both';
-    els.geminiModel.value = state.settings.geminiModel || 'gemini-2.5-flash';
+    els.geminiModel.value = state.settings.geminiModel || 'gemini-3.8-flash';
+    els.geminiCustomModel.value = state.settings.geminiCustomModel || '';
     els.geminiApiKey.value = state.settings.geminiApiKey || '';
-    els.claudeModel.value = state.settings.claudeModel || 'claude-haiku-4-5';
+    els.claudeModel.value = state.settings.claudeModel || 'claude-haiku-5-5';
+    els.claudeCustomModel.value = state.settings.claudeCustomModel || '';
     els.claudeApiKey.value = state.settings.claudeApiKey || '';
     els.fontSize.value = state.settings.fontSize || 'medium';
     els.toggleShowTranslation.checked = Boolean(state.settings.showTranslation);
@@ -311,36 +319,52 @@
     els.aiScope.addEventListener('change', () =>
       saveSettings({ aiScope: els.aiScope.value })
     );
-    els.geminiModel.addEventListener('change', () =>
-      saveSettings({ geminiModel: els.geminiModel.value })
+    els.geminiModel.addEventListener('change', () => {
+      saveSettings({ geminiModel: els.geminiModel.value });
+      syncProviderPanels();
+    });
+    els.geminiCustomModel.addEventListener('input', () =>
+      saveSettings({ geminiCustomModel: els.geminiCustomModel.value.trim() })
     );
     els.geminiApiKey.addEventListener('input', () =>
       saveSettings({ geminiApiKey: els.geminiApiKey.value.trim() })
     );
-    els.btnTestGemini.addEventListener('click', () =>
+    els.btnTestGemini.addEventListener('click', () => {
+      const model =
+        els.geminiModel.value === 'custom'
+          ? els.geminiCustomModel.value.trim()
+          : els.geminiModel.value;
       runProviderTest(
         'gemini',
         els.geminiApiKey.value,
-        els.geminiModel.value,
+        model,
         els.geminiTestStatus,
         els.btnTestGemini
-      )
-    );
-    els.claudeModel.addEventListener('change', () =>
-      saveSettings({ claudeModel: els.claudeModel.value })
+      );
+    });
+    els.claudeModel.addEventListener('change', () => {
+      saveSettings({ claudeModel: els.claudeModel.value });
+      syncProviderPanels();
+    });
+    els.claudeCustomModel.addEventListener('input', () =>
+      saveSettings({ claudeCustomModel: els.claudeCustomModel.value.trim() })
     );
     els.claudeApiKey.addEventListener('input', () =>
       saveSettings({ claudeApiKey: els.claudeApiKey.value.trim() })
     );
-    els.btnTestClaude.addEventListener('click', () =>
+    els.btnTestClaude.addEventListener('click', () => {
+      const model =
+        els.claudeModel.value === 'custom'
+          ? els.claudeCustomModel.value.trim()
+          : els.claudeModel.value;
       runProviderTest(
         'claude',
         els.claudeApiKey.value,
-        els.claudeModel.value,
+        model,
         els.claudeTestStatus,
         els.btnTestClaude
-      )
-    );
+      );
+    });
     els.fontSize.addEventListener('change', () =>
       saveSettings({ fontSize: els.fontSize.value })
     );

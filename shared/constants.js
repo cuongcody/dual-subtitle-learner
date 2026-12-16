@@ -10,9 +10,11 @@
     translationProvider: 'free', // 'free' | 'gemini' | 'claude'
     aiScope: 'both', // 'both' | 'lookup_only'
     geminiApiKey: '',
-    geminiModel: 'gemini-2.5-flash',
+    geminiModel: 'gemini-3.8-flash',
+    geminiCustomModel: '',
     claudeApiKey: '',
-    claudeModel: 'claude-haiku-4-5'
+    claudeModel: 'claude-haiku-5-5',
+    claudeCustomModel: ''
   };
 
   const TRANSLATION_PROVIDERS = [
@@ -27,14 +29,21 @@
   ];
 
   const GEMINI_MODELS = [
-    { code: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Fast, Recommended)' },
-    { code: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Ultra-fast)' },
-    { code: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Highest Quality)' }
+    { code: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Latest, Recommended)' },
+    { code: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Stable)' },
+    { code: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Ultra-fast)' },
+    { code: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Legacy)' },
+    { code: 'custom', label: 'Custom model ID…' }
   ];
 
   const CLAUDE_MODELS = [
-    { code: 'claude-haiku-4-5', label: 'Claude Haiku 4.5 (Fast, Recommended)' },
-    { code: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5 (Highest Quality)' }
+    { code: 'claude-haiku-5-5', label: 'Claude Haiku 5.5 (Fastest, Recommended)' },
+    { code: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 (Balanced)' },
+    { code: 'claude-opus-5-5', label: 'Claude Opus 5.5 (Highest Quality)' },
+    { code: 'claude-fable-5-2', label: 'Claude Fable 5.2 (Deep Reasoning)' },
+    { code: 'claude-haiku-4-5', label: 'Claude Haiku 4.5 (Legacy)' },
+    { code: 'claude-sonnet-4-5', label: 'Claude Sonnet 4.5 (Legacy)' },
+    { code: 'custom', label: 'Custom model ID…' }
   ];
 
   const TARGET_LANGUAGES = [

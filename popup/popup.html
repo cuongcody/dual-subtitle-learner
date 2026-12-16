@@ -59,6 +59,10 @@
           <label for="gemini-model">Gemini model</label>
           <select id="gemini-model"></select>
         </div>
+        <div id="gemini-custom-model-wrap" class="field" hidden>
+          <label for="gemini-custom-model">Custom Gemini model ID</label>
+          <input type="text" id="gemini-custom-model" placeholder="e.g. gemini-3.8-flash" autocomplete="off" />
+        </div>
         <div class="field">
           <label for="gemini-api-key">Gemini API Key (Google AI Studio)</label>
           <div class="key-row">
@@ -73,6 +77,10 @@
         <div class="field">
           <label for="claude-model">Claude model</label>
           <select id="claude-model"></select>
+        </div>
+        <div id="claude-custom-model-wrap" class="field" hidden>
+          <label for="claude-custom-model">Custom Claude model ID</label>
+          <input type="text" id="claude-custom-model" placeholder="e.g. claude-sonnet-5-5" autocomplete="off" />
         </div>
         <div class="field">
           <label for="claude-api-key">Claude API Key (Anthropic Console)</label>

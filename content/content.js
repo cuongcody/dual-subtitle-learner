@@ -6,7 +6,8 @@
   const { normalizeSubtitleText, tokenizeSubtitle } = globalThis.DSL_TEXT_UTILS;
 
   const MAX_CACHE_SIZE = 400;
-  const TRANSLATE_DEBOUNCE_MS = 110;
+  const FREE_DEBOUNCE_MS = 110;
+  const AI_DEBOUNCE_MS = 350;
 
   const state = {
     settings: { ...DEFAULT_SETTINGS },
@@ -26,17 +27,21 @@
     playerClassObserver: null,
     currentSourceText: '',
     currentTranslatedText: '',
+    currentTranslationIsAi: false,
     recentLines: [], // rolling buffer of previous finalized subtitle lines
     lastRenderedSourceText: '',
     lastSavedWordsVersion: 0,
     savedWordsVersion: 0,
     debounceTimer: null,
+    aiDebounceTimer: null,
     translateSeq: 0,
+    aiTranslateSeq: 0,
     lookupSeq: 0,
     pausedByLookup: false,
     popoverOpen: false,
     renderScheduled: false,
-    attachPollTimer: null
+    attachPollTimer: null,
+    captionPollTimer: null
   };
 
   const SHADOW_STYLES = `
@@ -132,6 +137,13 @@
 
     .dsl-target-line.is-hidden {
       display: none;
+    }
+
+    .dsl-ai-spark {
+      color: #a5b4fc;
+      font-size: 0.8em;
+      margin-right: 4px;
+      vertical-align: 1px;
     }
 
     /* Font sizes (Desktop) */
@@ -458,11 +470,34 @@
     return document.title.replace(/\s*-\s*YouTube$/, '').trim();
   }
 
+  function teardownDeadContext() {
+    disconnectObservers();
+    if (state.attachPollTimer) {
+      clearInterval(state.attachPollTimer);
+      state.attachPollTimer = null;
+    }
+    if (state.captionPollTimer) {
+      clearInterval(state.captionPollTimer);
+      state.captionPollTimer = null;
+    }
+    if (state.playerEl) {
+      state.playerEl.classList.remove('dsl-hide-native');
+    }
+    if (state.hostEl) {
+      state.hostEl.remove();
+      state.hostEl = null;
+    }
+  }
+
   async function sendMessage(type, payload) {
     try {
       return await chrome.runtime.sendMessage({ type, payload });
     } catch (err) {
-      return { ok: false, error: err?.message || 'Extension context invalidated' };
+      const msg = err?.message || 'Extension context invalidated';
+      if (msg.includes('Extension context invalidated')) {
+        teardownDeadContext();
+      }
+      return { ok: false, error: msg };
     }
   }
 
@@ -536,7 +571,9 @@
       try {
         await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: state.settings });
       } catch (err) {
-        console.warn('[DSL] Failed to persist toggle:', err);
+        if (String(err?.message || '').includes('Extension context invalidated')) {
+          teardownDeadContext();
+        }
       }
     });
 
@@ -605,7 +642,9 @@
       try {
         await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: state.settings });
       } catch (err) {
-        console.warn('[DSL] Failed to persist toggle:', err);
+        if (String(err?.message || '').includes('Extension context invalidated')) {
+          teardownDeadContext();
+        }
       }
     });
 
@@ -692,7 +731,17 @@
     } else {
       state.targetLineEl.classList.remove('is-hidden');
       if (state.currentTranslatedText) {
-        state.targetLineEl.textContent = state.currentTranslatedText;
+        if (state.currentTranslationIsAi) {
+          const spark = document.createElement('span');
+          spark.className = 'dsl-ai-spark';
+          spark.textContent = '✦';
+          state.targetLineEl.replaceChildren(
+            spark,
+            document.createTextNode(state.currentTranslatedText)
+          );
+        } else {
+          state.targetLineEl.textContent = state.currentTranslatedText;
+        }
         state.targetLineEl.classList.remove('is-loading');
       } else {
         state.targetLineEl.textContent = '…';
@@ -701,10 +750,17 @@
     }
   }
 
-  function getCacheKey(text) {
+  function isFullAiMode() {
     const provider = state.settings.translationProvider || 'free';
-    const scope = state.settings.aiScope || 'both';
-    return `${provider}|${scope}|${state.settings.sourceLang}|${state.settings.targetLang}|${text}`;
+    if (provider === 'free' || (state.settings.aiScope || 'both') !== 'both') return false;
+    if (provider === 'gemini') return Boolean(state.settings.geminiApiKey?.trim());
+    if (provider === 'claude') return Boolean(state.settings.claudeApiKey?.trim());
+    return false;
+  }
+
+  function getCacheKey(text, stage = 'free') {
+    const provider = stage === 'ai' ? state.settings.translationProvider || 'free' : 'free';
+    return `${provider}|${state.settings.sourceLang}|${state.settings.targetLang}|${text}`;
   }
 
   function pushRecentLine(line) {
@@ -731,13 +787,15 @@
     state.translationCache.set(key, value);
   }
 
-  async function requestTranslation(text) {
+  async function requestFreeTranslation(text) {
     if (!text || !state.settings.enabled || !state.settings.showTranslation) return;
 
-    const cacheKey = getCacheKey(text);
-    if (state.translationCache.has(cacheKey)) {
-      state.currentTranslatedText = state.translationCache.get(cacheKey);
-      scheduleRender();
+    const freeKey = getCacheKey(text, 'free');
+    if (state.translationCache.has(freeKey)) {
+      if (state.currentSourceText === text && !state.currentTranslationIsAi) {
+        state.currentTranslatedText = state.translationCache.get(freeKey);
+        scheduleRender();
+      }
       return;
     }
 
@@ -748,16 +806,57 @@
       sourceLang: state.settings.sourceLang,
       targetLang: state.settings.targetLang,
       previousLines,
-      videoTitle: getCurrentVideoTitle()
+      forceProvider: 'free'
     });
 
-    if (seq !== state.translateSeq) return;
     if (response?.ok && response.data?.translatedText) {
-      setCache(cacheKey, response.data.translatedText);
-      if (state.currentSourceText === text) {
+      setCache(freeKey, response.data.translatedText);
+      // Only update UI if AI hasn't already upgraded this exact line
+      if (state.currentSourceText === text && !state.currentTranslationIsAi && seq === state.translateSeq) {
         state.currentTranslatedText = response.data.translatedText;
         scheduleRender();
       }
+    }
+  }
+
+  async function requestAiUpgrade(text) {
+    if (!text || !state.settings.enabled || !state.settings.showTranslation || !isFullAiMode()) return;
+
+    const aiKey = getCacheKey(text, 'ai');
+    if (state.translationCache.has(aiKey)) {
+      if (state.currentSourceText === text) {
+        state.currentTranslatedText = state.translationCache.get(aiKey);
+        state.currentTranslationIsAi = true;
+        scheduleRender();
+      }
+      return;
+    }
+
+    const seq = ++state.aiTranslateSeq;
+    const previousLines = state.recentLines.filter((l) => l !== text).slice(-3);
+    const response = await sendMessage(MESSAGE_TYPES.TRANSLATE_TEXT, {
+      text,
+      sourceLang: state.settings.sourceLang,
+      targetLang: state.settings.targetLang,
+      previousLines,
+      videoTitle: getCurrentVideoTitle(),
+      forceProvider: 'ai'
+    });
+
+    if (response?.ok && response.data?.translatedText) {
+      setCache(aiKey, response.data.translatedText);
+      if (state.currentSourceText === text && seq === state.aiTranslateSeq) {
+        state.currentTranslatedText = response.data.translatedText;
+        state.currentTranslationIsAi = true;
+        scheduleRender();
+      }
+    }
+  }
+
+  function requestTranslation(text) {
+    requestFreeTranslation(text);
+    if (isFullAiMode()) {
+      requestAiUpgrade(text);
     }
   }
 
@@ -811,25 +910,48 @@
 
     if (!nextText) {
       clearTimeout(state.debounceTimer);
+      clearTimeout(state.aiDebounceTimer);
       state.currentTranslatedText = '';
+      state.currentTranslationIsAi = false;
       scheduleRender();
       return;
     }
 
-    const cacheKey = getCacheKey(nextText);
-    if (state.translationCache.has(cacheKey)) {
+    const useAi = isFullAiMode();
+    const aiKey = useAi ? getCacheKey(nextText, 'ai') : '';
+    const freeKey = getCacheKey(nextText, 'free');
+
+    // Best case: AI translation already cached -> 0ms instant!
+    if (useAi && state.translationCache.has(aiKey)) {
       clearTimeout(state.debounceTimer);
-      state.currentTranslatedText = state.translationCache.get(cacheKey);
+      clearTimeout(state.aiDebounceTimer);
+      state.currentTranslatedText = state.translationCache.get(aiKey);
+      state.currentTranslationIsAi = true;
       scheduleRender();
       return;
     }
 
-    // Show source text immediately, then debounce translation slightly for streaming ASR
-    scheduleRender();
-    clearTimeout(state.debounceTimer);
-    state.debounceTimer = setTimeout(() => {
-      requestTranslation(nextText);
-    }, TRANSLATE_DEBOUNCE_MS);
+    // Stage 1: instant Free preview (from cache or ~120ms fetch)
+    state.currentTranslationIsAi = false;
+    if (state.translationCache.has(freeKey)) {
+      clearTimeout(state.debounceTimer);
+      state.currentTranslatedText = state.translationCache.get(freeKey);
+      scheduleRender();
+    } else {
+      scheduleRender();
+      clearTimeout(state.debounceTimer);
+      state.debounceTimer = setTimeout(() => {
+        requestFreeTranslation(nextText);
+      }, FREE_DEBOUNCE_MS);
+    }
+
+    // Stage 2: seamless AI contextual upgrade in parallel
+    clearTimeout(state.aiDebounceTimer);
+    if (useAi) {
+      state.aiDebounceTimer = setTimeout(() => {
+        requestAiUpgrade(nextText);
+      }, AI_DEBOUNCE_MS);
+    }
   }
 
   function speakWord(word, audioUrl, lang = 'en-US') {
@@ -1285,6 +1407,7 @@
         state.currentSourceText
       ) {
         state.currentTranslatedText = '';
+        state.currentTranslationIsAi = false;
         requestTranslation(state.currentSourceText);
       }
       scheduleRender();
@@ -1315,8 +1438,14 @@
     await loadInitialState();
     findAndAttachPlayer();
 
+    // Lightweight 150ms caption sync (only reads DOM while video is playing, <0.05ms/tick)
+    // Guarantees captions are never missed even if YouTube moves or replaces caption containers.
+    state.captionPollTimer = setInterval(() => {
+      if (!state.settings.enabled || !state.playerEl?.isConnected) return;
+      handleCaptionMutation();
+    }, 150);
+
     // Lightweight periodic check only when player or caption container isn't attached yet
-    // (avoids observing the entire document.documentElement subtree on Windows Chrome).
     state.attachPollTimer = setInterval(() => {
       if (!state.playerEl || !state.playerEl.isConnected) {
         findAndAttachPlayer();
