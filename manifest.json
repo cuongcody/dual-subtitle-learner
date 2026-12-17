@@ -51,6 +51,7 @@
       "js": [
         "shared/constants.js",
         "shared/text-utils.js",
+        "shared/practice-utils.js",
         "content/content.js"
       ],
       "css": ["content/content.css"],

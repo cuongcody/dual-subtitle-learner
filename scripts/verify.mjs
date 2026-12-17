@@ -48,6 +48,7 @@ for (const [sizeStr, rel] of Object.entries(manifest.icons || {})) {
 const jsFiles = [
   'shared/constants.js',
   'shared/text-utils.js',
+  'shared/practice-utils.js',
   'background/service-worker.js',
   'content/page-bridge.js',
   'content/content.js',
@@ -183,5 +184,23 @@ assert.equal(textUtils.formatPhonetic('/bɪˈkɒz/', 'ipa', 'vi'), '/bɪˈkɒz/'
 assert.equal(textUtils.formatPhonetic('/bɪˈkɒz/', 'vi', 'vi'), 'bikoz');
 assert.equal(textUtils.formatPhonetic('/əˈbaʊt/', 'auto', 'vi'), 'ơbaot');
 assert.equal(textUtils.formatPhonetic('/θɪŋk/', 'simple', 'en'), 'thingk');
+
+// 10. Unit test shared/practice-utils.js (loop + speed)
+const practiceUtils = require(path.join(root, 'shared/practice-utils.js'));
+
+assert.deepEqual(practiceUtils.PLAYBACK_RATES, [1, 0.75, 0.5]);
+assert.equal(practiceUtils.getNextPlaybackRate(1), 0.75);
+assert.equal(practiceUtils.getNextPlaybackRate(0.75), 0.5);
+assert.equal(practiceUtils.getNextPlaybackRate(0.5), 1);
+assert.equal(practiceUtils.getNextPlaybackRate(1.5), 1, 'off-cycle rate resets to 1');
+assert.equal(practiceUtils.getNextPlaybackRate(Number.NaN), 1);
+
+const loopCue = { start: 10, end: 13 };
+assert.equal(practiceUtils.getLoopAction(11, loopCue), 'none');
+assert.equal(practiceUtils.getLoopAction(12.95, loopCue), 'seek');
+assert.equal(practiceUtils.getLoopAction(13.5, loopCue), 'seek', 'overshoot by one poll tick still loops');
+assert.equal(practiceUtils.getLoopAction(14.5, loopCue), 'stop', 'scrubbed forward past the line');
+assert.equal(practiceUtils.getLoopAction(8, loopCue), 'stop', 'scrubbed back before the line');
+assert.equal(practiceUtils.getLoopAction(11, null), 'none');
 
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');
