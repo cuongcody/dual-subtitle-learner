@@ -14,7 +14,7 @@ Tiện ích mở rộng đa trình duyệt (Manifest V3) hỗ trợ **Chrome, Mi
 - **Tra từ / cụm từ theo ngữ cảnh**: Click từ (hoặc `Shift+Click` cụm từ) để tự dừng video, xem nghĩa theo ngữ cảnh và tự lưu vào Sổ từ vựng + Ôn tập Cloze + Xuất Anki `.tsv` / CSV.
 - **Tùy biến giao diện tự do**: Đổi màu chữ gốc, bản dịch, highlight, màu nền & độ mờ (0–100%), kéo thả vị trí phụ đề và phím tắt (`A/S/D/V`).
 - **Lặp câu & Giảm tốc độ**: Lặp lại một câu phụ đề (`R` hoặc 🔁) và giảm tốc độ phát xuống 0.75× / 0.5× để nghe rõ đoạn nói nhanh.
-- **Chấm điểm phát âm**: Nhấn 🎤, đọc lại câu phụ đề và xem từ nào đúng/sai cùng điểm % (Chrome, Edge, Safari).
+- **Chấm điểm phát âm**: Click vào 1 từ để highlight và đọc thử ngay (double-click để tra nghĩa), hoặc nhấn 🎤 để đọc cả câu phụ đề và xem từ nào đúng/sai cùng điểm % (Chrome, Edge, Safari).
 - **Phân tích ngữ pháp bằng AI**: Một cú nhấp trong popup từ vựng giải thích cấu trúc câu, thì và thành ngữ bằng ngôn ngữ của bạn (cần API key Gemini / Claude riêng).
 
 ## Hỗ trợ đa trình duyệt & Cài đặt

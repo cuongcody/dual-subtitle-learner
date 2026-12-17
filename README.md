@@ -14,7 +14,7 @@ A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave,
 - **Click / Shift+Click Word & Phrase Lookup**: Auto-pauses video, looks up meaning in sentence context, and auto-saves to your Vocabulary Book with Cloze Review + SRS + Anki `.tsv` / CSV export.
 - **Full Visual Customization**: Custom source/target/highlight/background colors, opacity (0–100%), draggable overlay, and keyboard shortcuts (`A/S/D/V`).
 - **Loop & Slow Down**: Loop any subtitle line (`R` or 🔁) and slow playback to 0.75× / 0.5× to catch fast speech.
-- **Speaking Score**: Press 🎤, say the subtitle line, and see which words you got right with a % score (Chrome, Edge, Safari).
+- **Speaking Score**: Click any word to highlight and practise saying it (double-click to look up meaning), or press 🎤 to speak the whole line and get a word-by-word % score (Chrome, Edge, Safari).
 - **AI Grammar Breakdown**: One click in the word popup explains the sentence's structure, tense and idioms in your language (own Gemini / Claude key).
 
 ## Supported Browsers & Installation

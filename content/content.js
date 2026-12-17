@@ -59,6 +59,9 @@
     loopBtnEl: null,
     micBtnEl: null,
     speechRecognition: null,
+    speakingTargetText: '',
+    speakingTargetBtn: null,
+    wordClickTimer: null,
     scorePanelEl: null,
     scoreLineText: '',
     loopCue: null, // cue object locked for looping, or null
@@ -818,6 +821,15 @@
       color: #f87171;
       animation: dsl-pulse 1s ease-in-out infinite;
     }
+    .dsl-word.is-speaking-target {
+      background: rgba(248, 113, 113, 0.28);
+      outline: 1.5px solid #f87171;
+      border-radius: 6px;
+      color: #fecaca;
+    }
+    .dsl-word.is-speaking-target.is-listening {
+      animation: dsl-pulse 1s ease-in-out infinite;
+    }
     @keyframes dsl-pulse {
       50% {
         opacity: 0.55;
@@ -1489,9 +1501,14 @@
           btn.append(ipaSpan, textSpan);
           btn.dataset.word = token.text;
           btn.dataset.normalized = token.normalized;
+          btn.title = SpeechRecognitionCtor
+            ? 'Click: practise speaking · Double-click: look up word'
+            : 'Click to look up word';
           btn.addEventListener('click', (event) => {
             event.stopPropagation();
             if (event.shiftKey && state.lastClickedWordIdx >= 0 && state.lastClickedWordIdx !== currentIdx) {
+              clearTimeout(state.wordClickTimer);
+              state.wordClickTimer = null;
               const from = Math.min(state.lastClickedWordIdx, currentIdx);
               const to = Math.max(state.lastClickedWordIdx, currentIdx);
               if (to - from <= 7) {
@@ -1504,6 +1521,32 @@
                 return;
               }
             }
+            state.lastClickedWordIdx = currentIdx;
+
+            if (!SpeechRecognitionCtor) {
+              openWordPopover(token.text, btn);
+              return;
+            }
+
+            // Delay briefly so a double-click opens dictionary lookup without triggering mic
+            clearTimeout(state.wordClickTimer);
+            state.wordClickTimer = setTimeout(() => {
+              state.wordClickTimer = null;
+              startSpeakingPractice(token.text, btn);
+            }, 240);
+          });
+          btn.addEventListener('dblclick', (event) => {
+            event.stopPropagation();
+            event.preventDefault();
+            clearTimeout(state.wordClickTimer);
+            state.wordClickTimer = null;
+            if (state.speechRecognition) {
+              const rec = state.speechRecognition;
+              rec.onerror = null;
+              rec.onresult = null;
+              rec.abort();
+            }
+            clearSpeakingTargetHighlight();
             state.lastClickedWordIdx = currentIdx;
             openWordPopover(token.text, btn);
           });
@@ -2967,14 +3010,25 @@
     state.loopBtnEl?.classList.toggle('is-active', Boolean(state.loopCue));
   }
 
+  function clearSpeakingTargetHighlight() {
+    if (state.speakingTargetBtn) {
+      state.speakingTargetBtn.classList.remove('is-speaking-target', 'is-listening');
+      state.speakingTargetBtn = null;
+    }
+    state.speakingTargetText = '';
+  }
+
   function hideScorePanel() {
     if (state.scorePanelEl) {
       state.scorePanelEl.hidden = true;
     }
     state.scoreLineText = '';
+    if (!state.speechRecognition) {
+      clearSpeakingTargetHighlight();
+    }
   }
 
-  function renderScorePanel(lineText, result) {
+  function renderScorePanel(lineText, result, practiceText = '', practiceBtn = null) {
     if (!state.scorePanelEl) return;
     state.scoreLineText = lineText;
 
@@ -2990,7 +3044,7 @@
     retryBtn.type = 'button';
     retryBtn.className = 'dsl-ctrl-btn';
     retryBtn.textContent = '↻ Try again';
-    retryBtn.addEventListener('click', () => startSpeakingPractice());
+    retryBtn.addEventListener('click', () => startSpeakingPractice(practiceText, practiceBtn));
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -3020,19 +3074,47 @@
     scheduleRender();
   }
 
-  function startSpeakingPractice() {
+  function startSpeakingPractice(targetText = '', targetBtn = null) {
     if (!SpeechRecognitionCtor) return;
+    const cleanTarget = String(targetText || '').trim();
+    const isSameTarget =
+      Boolean(state.speechRecognition) &&
+      state.speakingTargetText === cleanTarget &&
+      state.speakingTargetBtn === targetBtn;
+
     if (state.speechRecognition) {
-      state.speechRecognition.abort();
-      return;
+      const prevRec = state.speechRecognition;
+      if (isSameTarget) {
+        prevRec.abort();
+        return;
+      }
+      // Switching to a different word/line: silently cancel previous recognition first
+      prevRec.onerror = null;
+      prevRec.onresult = null;
+      prevRec.onend = null;
+      prevRec.abort();
+      state.speechRecognition = null;
+      state.micBtnEl?.classList.remove('is-listening');
     }
+
+    clearSpeakingTargetHighlight();
+
     const lineText = state.currentSourceText;
-    if (!lineText) {
+    const expectedText = cleanTarget || lineText;
+    if (!expectedText) {
       showToast('No subtitle line to practise');
       return;
     }
     if (state.videoEl && !state.videoEl.paused) {
       state.videoEl.pause();
+    }
+
+    if (targetBtn && targetBtn.isConnected) {
+      state.speakingTargetBtn = targetBtn;
+      state.speakingTargetText = cleanTarget;
+      targetBtn.classList.add('is-speaking-target', 'is-listening');
+    } else {
+      state.speakingTargetText = cleanTarget;
     }
 
     const recognition = new SpeechRecognitionCtor();
@@ -3043,12 +3125,12 @@
 
     recognition.onresult = (event) => {
       const transcripts = Array.from(event.results?.[0] || [], (alt) => alt.transcript);
-      let best = scorePronunciation(lineText, '');
+      let best = scorePronunciation(expectedText, '');
       for (const transcript of transcripts) {
-        const candidate = scorePronunciation(lineText, transcript);
+        const candidate = scorePronunciation(expectedText, transcript);
         if (candidate.score >= best.score) best = candidate;
       }
-      renderScorePanel(lineText, best);
+      renderScorePanel(lineText, best, cleanTarget, targetBtn);
     };
 
     recognition.onerror = (event) => {
@@ -3056,18 +3138,22 @@
     };
 
     recognition.onend = () => {
-      state.speechRecognition = null;
+      if (state.speechRecognition === recognition) {
+        state.speechRecognition = null;
+      }
       state.micBtnEl?.classList.remove('is-listening');
+      state.speakingTargetBtn?.classList.remove('is-listening');
     };
 
     state.speechRecognition = recognition;
     state.micBtnEl?.classList.add('is-listening');
-    showToast('🎤 Listening… say the line');
+    showToast(cleanTarget ? `🎤 Listening… say "${cleanTarget}"` : '🎤 Listening… say the line');
     try {
       recognition.start();
     } catch {
       state.speechRecognition = null;
       state.micBtnEl?.classList.remove('is-listening');
+      clearSpeakingTargetHighlight();
       showToast('🎤 Speech recognition failed');
     }
   }
@@ -3227,11 +3313,14 @@
   // Handle YouTube SPA navigation between videos
   window.addEventListener('yt-navigate-finish', () => {
     closeWordPopover();
+    clearTimeout(state.wordClickTimer);
+    state.wordClickTimer = null;
     if (state.speechRecognition) {
       // Silent stop: the 'aborted' error toast would otherwise appear on the new video
       state.speechRecognition.onerror = null;
       state.speechRecognition.abort();
     }
+    clearSpeakingTargetHighlight();
     hideScorePanel();
     setLoopCue(null);
     if (state.isSpeedSetByExtension && state.videoEl) {
