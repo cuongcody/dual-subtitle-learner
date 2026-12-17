@@ -25,7 +25,59 @@
     return 'none';
   }
 
-  const api = { PLAYBACK_RATES, getNextPlaybackRate, getLoopAction };
+  const CJK_CHAR = /([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
+
+  function toWordTokens(text) {
+    const { tokenizeSubtitle } = globalThis.DSL_TEXT_UTILS;
+    const prepared = String(text || '').replace(/’/g, "'").replace(CJK_CHAR, ' $1 ');
+    return tokenizeSubtitle(prepared).filter((token) => token.type === 'word');
+  }
+
+  /**
+   * Align spoken words to expected subtitle words with LCS and return a 0–100 word-level score.
+   */
+  function scorePronunciation(expectedText, spokenText) {
+    const expected = toWordTokens(expectedText);
+    const spoken = toWordTokens(spokenText).map((token) => token.normalized);
+    const heard = String(spokenText || '').trim();
+    if (expected.length === 0) return { score: 0, words: [], heard };
+
+    const rows = expected.length;
+    const cols = spoken.length;
+    const lcs = Array.from({ length: rows + 1 }, () => new Array(cols + 1).fill(0));
+    for (let i = rows - 1; i >= 0; i--) {
+      for (let j = cols - 1; j >= 0; j--) {
+        lcs[i][j] =
+          expected[i].normalized === spoken[j]
+            ? lcs[i + 1][j + 1] + 1
+            : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
+      }
+    }
+
+    const matched = new Array(rows).fill(false);
+    let i = 0;
+    let j = 0;
+    while (i < rows && j < cols) {
+      if (expected[i].normalized === spoken[j]) {
+        matched[i] = true;
+        i++;
+        j++;
+      } else if (lcs[i + 1][j] >= lcs[i][j + 1]) {
+        i++;
+      } else {
+        j++;
+      }
+    }
+
+    const hits = matched.filter(Boolean).length;
+    return {
+      score: Math.round((hits / rows) * 100),
+      words: expected.map((token, index) => ({ text: token.text, matched: matched[index] })),
+      heard
+    };
+  }
+
+  const api = { PLAYBACK_RATES, getNextPlaybackRate, getLoopAction, scorePronunciation };
 
   if (typeof globalThis !== 'undefined') {
     globalThis.DSL_PRACTICE_UTILS = api;

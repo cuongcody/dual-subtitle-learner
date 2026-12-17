@@ -203,4 +203,28 @@ assert.equal(practiceUtils.getLoopAction(14.5, loopCue), 'stop', 'scrubbed forwa
 assert.equal(practiceUtils.getLoopAction(8, loopCue), 'stop', 'scrubbed back before the line');
 assert.equal(practiceUtils.getLoopAction(11, null), 'none');
 
+// 11. Unit test scorePronunciation (speaking score)
+const perfect = practiceUtils.scorePronunciation('Stay hungry, stay foolish.', 'stay hungry stay foolish');
+assert.equal(perfect.score, 100);
+assert.ok(perfect.words.every((w) => w.matched));
+assert.deepEqual(perfect.words.map((w) => w.text), ['Stay', 'hungry', 'stay', 'foolish']);
+
+const partial = practiceUtils.scorePronunciation('I think we should go now', 'I think we go');
+assert.deepEqual(partial.words.map((w) => w.matched), [true, true, true, false, true, false]);
+assert.equal(partial.score, 67);
+
+const filler = practiceUtils.scorePronunciation('I think so', 'um I really think so yeah');
+assert.equal(filler.score, 100, 'extra spoken words do not reduce the score');
+
+assert.equal(practiceUtils.scorePronunciation('one two three', 'three two one').score, 33, 'order matters');
+assert.equal(practiceUtils.scorePronunciation('Don’t give up', "don't give up").score, 100, 'curly apostrophe');
+assert.equal(practiceUtils.scorePronunciation('我爱你', '我爱').score, 67, 'CJK compared per character');
+
+const silent = practiceUtils.scorePronunciation('Hello world', '');
+assert.equal(silent.score, 0);
+assert.equal(silent.heard, '');
+assert.deepEqual(silent.words.map((w) => w.matched), [false, false]);
+
+assert.deepEqual(practiceUtils.scorePronunciation('', 'hello'), { score: 0, words: [], heard: 'hello' });
+
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');
