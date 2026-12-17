@@ -9,7 +9,8 @@
     parseYouTubeTimedText,
     formatPhonetic
   } = globalThis.DSL_TEXT_UTILS;
-  const { getNextPlaybackRate, getLoopAction, buildWordClip, scorePronunciation } = globalThis.DSL_PRACTICE_UTILS;
+  const { getNextPlaybackRate, getLoopAction, buildWordClip, buildLineClip, scorePronunciation } =
+    globalThis.DSL_PRACTICE_UTILS;
 
   const CLIP_EDGE_LATENCY_SEC = 0.02;
   const CLIP_SEEK_FALLBACK_MS = 300;
@@ -3449,16 +3450,7 @@
     // Default to full-line clip when practicing the whole line via 🎤 button
     let effectiveClip = clip;
     if (!effectiveClip && !cleanTarget && state.activeTimelineIndex >= 0) {
-      const activeCue = state.timelineCues[state.activeTimelineIndex];
-      if (activeCue) {
-        effectiveClip = {
-          playFrom: Math.max(0, activeCue.start - 0.15),
-          start: activeCue.start,
-          end: activeCue.end,
-          parkAt: activeCue.start,
-          isApproximate: false
-        };
-      }
+      effectiveClip = buildLineClip(state.timelineCues[state.activeTimelineIndex]);
     }
 
     state.speakingTargetText = cleanTarget;

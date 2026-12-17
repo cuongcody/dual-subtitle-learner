@@ -29,6 +29,13 @@
   const CLIP_LINE_END_GUARD_SEC = 0.05;
   const CLIP_MIN_AUDIBLE_SEC = 0.05;
   const CLIP_DEGENERATE_LENGTH_SEC = 0.12;
+  const CLIP_PARK_INSIDE_SEC = 0.05;
+
+  // Park inside the clip, not on its start: a line's start equals the previous line's end,
+  // and a seek can settle a hair early, either of which would select the previous line/word.
+  function getParkTime(start, end) {
+    return start + Math.min(CLIP_PARK_INSIDE_SEC, (end - start) / 2);
+  }
 
   /**
    * Playback window for one word: exactly [word start, next word start], plus a muted pre-roll
@@ -46,8 +53,22 @@
       playFrom: Math.max(0, start - CLIP_PRE_ROLL_SEC),
       start,
       end,
-      parkAt: start,
+      parkAt: getParkTime(start, end),
       isApproximate: !slot.isExact
+    };
+  }
+
+  /**
+   * Playback window for a whole subtitle line, with the same muted pre-roll and parking as words.
+   */
+  function buildLineClip(cue) {
+    if (!cue) return null;
+    return {
+      playFrom: Math.max(0, cue.start - CLIP_PRE_ROLL_SEC),
+      start: cue.start,
+      end: cue.end,
+      parkAt: getParkTime(cue.start, cue.end),
+      isApproximate: false
     };
   }
 
@@ -103,7 +124,7 @@
     };
   }
 
-  const api = { PLAYBACK_RATES, getNextPlaybackRate, getLoopAction, buildWordClip, scorePronunciation };
+  const api = { PLAYBACK_RATES, getNextPlaybackRate, getLoopAction, buildWordClip, buildLineClip, scorePronunciation };
 
   if (typeof globalThis !== 'undefined') {
     globalThis.DSL_PRACTICE_UTILS = api;

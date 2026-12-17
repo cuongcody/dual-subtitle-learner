@@ -295,11 +295,12 @@ const exactClip = practiceUtils.buildWordClip({ start: 2, end: 2.3, isExact: tru
 assertNear(exactClip.start, 2, 'clip starts at the word, not before it');
 assertNear(exactClip.end, 2.3, 'clip ends where the next word starts');
 assertNear(exactClip.playFrom, 1.85, 'muted pre-roll starts 150ms early');
-assertNear(exactClip.parkAt, 2, 'video parks on the word afterwards');
+assertNear(exactClip.parkAt, 2.05, 'video parks just inside the word, never on the boundary with the previous word');
 assert.equal(exactClip.isApproximate, false);
 
 const shortWordClip = practiceUtils.buildWordClip({ start: 2, end: 2.15, isExact: true }, clipCue);
 assertNear(shortWordClip.end, 2.15, 'short words are not padded into the next word');
+assertNear(practiceUtils.buildWordClip({ start: 2, end: 2.06, isExact: true }, clipCue).parkAt, 2.03, 'very short word parks at its midpoint');
 
 const lastWordClip = practiceUtils.buildWordClip({ start: 3.6, end: 4, isExact: true }, clipCue);
 assertNear(lastWordClip.end, 3.95, 'last word stops before the line ends');
@@ -310,6 +311,14 @@ assertNear(degenerateClip.end, 2.12, 'zero-length slot still gets a minimal audi
 const firstWordClip = practiceUtils.buildWordClip({ start: 0.05, end: 0.4 }, { start: 0, end: 2 });
 assertNear(firstWordClip.playFrom, 0, 'pre-roll never goes below 0');
 assert.equal(firstWordClip.isApproximate, true, 'interpolated slots are approximate');
+
+const lineClip = practiceUtils.buildLineClip(clipCue);
+assertNear(lineClip.playFrom, 0.85, 'line clip has a muted pre-roll');
+assertNear(lineClip.start, 1, 'line clip starts at the line');
+assertNear(lineClip.end, 4, 'line clip ends at the line end');
+assertNear(lineClip.parkAt, 1.05, 'line clip parks inside the line, not on the previous line boundary');
+assert.equal(lineClip.isApproximate, false);
+assert.equal(practiceUtils.buildLineClip(null), null);
 
 assert.equal(practiceUtils.buildWordClip(null, clipCue), null);
 assert.equal(practiceUtils.buildWordClip({ start: 2, end: 2.3 }, null), null);
