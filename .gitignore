@@ -3,5 +3,7 @@ Thumbs.db
 node_modules/
 .env
 .safari-stage/
+.safari-macos-stage/
 ios-safari/
+macos-safari/
 dist/

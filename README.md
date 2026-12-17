@@ -2,25 +2,37 @@
 
 # Dual Subtitle Learner for YouTube
 
-A free, zero-API-key Chrome Extension (Manifest V3) that displays **dual subtitles** directly on YouTube videos and lets you **click any word** to understand its meaning in context and save it to your personal vocabulary book.
+A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave, Opera, Vivaldi, Firefox (Desktop & Android), and Safari (macOS & iOS/iPadOS)** that displays **dual subtitles** on YouTube with **Standard IPA phonetics**, **Karaoke word highlight**, **0ms background pre-translation**, and **click-to-lookup vocabulary learning**.
 
 ## Features
 
-- **Real-Time Dual Subtitles**: Turn on YouTube's built-in subtitles (CC) and see your target language (Vietnamese by default, plus 11 other languages) directly beneath the original subtitle.
-- **Click-to-Lookup in Context**: Click any word on the subtitle to view its translation, part-of-speech dictionary entries, IPA phonetic, audio pronunciation, and the current video sentence context.
-- **Auto-Pause & Resume**: Automatically pauses the video while you inspect a word and resumes when you close the dictionary card.
-- **Personal Vocabulary Book**: Save words with their exact YouTube video title and timestamp link (`?t=...s`), highlight saved words in live subtitles, mark words as mastered, search, and **Export to CSV**.
-- **Works Everywhere on YouTube**: Supports normal mode, theater mode, fullscreen mode, and includes a quick `DS` toggle button right inside the YouTube player bar.
+- **Real-Time Dual Subtitles + 0ms Pre-Translation**: Pre-translates upcoming lines in the background (even while paused) with a circular `%` progress indicator and 20-video local cache.
+- **Free & AI Translation Engines**:
+  - **Free**: Microsoft Translate (Natural — Default), Google Translate, and Chrome Built-in Offline Translator.
+  - **AI**: Private Cloud AI (password-protected) or BYOK Gemini / Claude API keys with automatic Microsoft Translate fallback when offline/unavailable.
+- **Standard IPA Phonetics & Karaoke Highlight**: Per-word IPA pronunciation (Datamuse CMU 134k+ dictionary) and real-time word-by-word highlight synced to speech.
+- **Click / Shift+Click Word & Phrase Lookup**: Auto-pauses video, looks up meaning in sentence context, and auto-saves to your Vocabulary Book with Cloze Review + SRS + Anki `.tsv` / CSV export.
+- **Full Visual Customization**: Custom source/target/highlight/background colors, opacity (0–100%), draggable overlay, and keyboard shortcuts (`A/S/D/V`).
 
-## Installation (Load Unpacked)
+## Supported Browsers & Installation
 
-1. Open Chrome and navigate to `chrome://extensions/`.
-2. Enable **Developer mode** (top-right toggle).
-3. Click **Load unpacked** and select this folder (`dual-subtitle-learner`).
-4. Open any YouTube video, turn on **CC** (e.g., English subtitles), and enjoy dual subtitles!
+Download the latest browser packages from [GitHub Releases](https://github.com/cuongcody/dual-subtitle-learner/releases):
 
-## Verification
+- **Chrome / Brave / Opera / Vivaldi / Arc / Cốc Cốc**:
+  - Download `dual-subtitle-learner-v<VER>-chrome.zip`, unzip it, open `chrome://extensions/` (or `brave://extensions/`), enable **Developer mode**, and click **Load unpacked**.
+- **Microsoft Edge**:
+  - Download `dual-subtitle-learner-v<VER>-edge.zip`, unzip it, open `edge://extensions/`, enable **Developer mode**, and click **Load unpacked**.
+- **Mozilla Firefox (Desktop & Android 128+)**:
+  - Download `dual-subtitle-learner-v<VER>-firefox.zip`. On Desktop, open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → select `manifest.json` inside the unzipped folder (or the `.zip`).
+- **Safari (macOS & iOS/iPadOS)**:
+  - Run `./scripts/convert-safari-macos.sh` (macOS) or `./scripts/convert-ios-safari.sh` (iOS/iPadOS), then build & run in Xcode.
+
+## Build & Verification
 
 ```bash
+# Run all manifest, syntax, CSP, and unit checks
 node scripts/verify.mjs
+
+# Build Chrome, Edge, and Firefox packages into dist/
+./scripts/package.sh
 ```

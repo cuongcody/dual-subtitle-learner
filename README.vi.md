@@ -2,25 +2,37 @@
 
 # Dual Subtitle Learner cho YouTube
 
-Chrome Extension (Manifest V3) **miễn phí 100%, không cần API key**, giúp hiển thị **phụ đề song ngữ** trực tiếp trên YouTube và cho phép **bấm vào từng từ** để tra nghĩa theo ngữ cảnh câu & lưu vào sổ từ vựng.
+Tiện ích mở rộng đa trình duyệt (Manifest V3) hỗ trợ **Chrome, Microsoft Edge, Brave, Opera, Vivaldi, Firefox (Desktop & Android) và Safari (macOS & iOS/iPadOS)** — hiển thị **phụ đề song ngữ** trực tiếp trên YouTube kèm **phiên âm IPA**, **Karaoke highlight từng từ**, **dịch trước 0ms** và **sổ từ vựng ôn tập**.
 
 ## Tính năng chính
 
-- **Phụ đề song ngữ trực tiếp trên YouTube**: Chỉ cần bật phụ đề gốc (nút **CC**, ví dụ Tiếng Anh), dòng dịch Tiếng Việt (hoặc 11 ngôn ngữ khác) sẽ tự động hiện ngay bên dưới.
-- **Bấm vào từ để tra nghĩa theo ngữ cảnh**: Hiển thị nghĩa Tiếng Việt, từ loại, phiên âm IPA, nút 🔊 nghe phát âm, định nghĩa Tiếng Anh và câu ngữ cảnh đang xem.
-- **Tự động tạm dừng / phát tiếp**: Tự dừng video khi bạn bấm tra từ và tự phát tiếp khi đóng khung tra cứu.
-- **Sổ từ vựng cá nhân**: Lưu từ kèm câu ví dụ và link mở lại đúng giây đó trên YouTube (`▶ MM:SS`), gạch chân xanh các từ đã lưu ngay trên phụ đề, lọc Đang học / Đã thuộc và **Xuất CSV** (mở được bằng Excel / Google Sheets / Anki).
-- **Nút bật/tắt nhanh `DS` ngay trên thanh điều khiển YouTube**, hoạt động mượt ở cả chế độ thường, rạp hát và toàn màn hình (Fullscreen).
+- **Phụ đề song ngữ & Dịch trước 0ms**: Tự động dịch trước toàn bộ video chạy ngầm (kể cả khi đang pause), có vòng tròn `%` tiến độ và lưu cache 20 video gần nhất.
+- **Động cơ dịch Miễn phí & AI**:
+  - **Miễn phí**: Microsoft Translate (Natural — Mặc định), Google Translate, và Chrome Built-in Translator offline.
+  - **AI**: Private Cloud AI (dùng mật khẩu) hoặc tự nhập Gemini / Claude API key, tự động lùi về Microsoft Translate khi Cloud AI không khả dụng.
+- **Phiên âm IPA chuẩn & Karaoke Highlight**: Hiển thị phiên âm IPA trên từng từ tiếng Anh (từ điển CMU 134k+ từ) và bôi sáng từng từ theo lời nhân vật nói.
+- **Tra từ / cụm từ theo ngữ cảnh**: Click từ (hoặc `Shift+Click` cụm từ) để tự dừng video, xem nghĩa theo ngữ cảnh và tự lưu vào Sổ từ vựng + Ôn tập Cloze + Xuất Anki `.tsv` / CSV.
+- **Tùy biến giao diện tự do**: Đổi màu chữ gốc, bản dịch, highlight, màu nền & độ mờ (0–100%), kéo thả vị trí phụ đề và phím tắt (`A/S/D/V`).
 
-## Hướng dẫn cài đặt lên Chrome
+## Hỗ trợ đa trình duyệt & Cài đặt
 
-1. Mở trình duyệt Chrome, truy cập `chrome://extensions/`.
-2. Bật chế độ **Developer mode** (Chế độ dành cho nhà phát triển) ở góc trên bên phải.
-3. Bấm **Load unpacked** (Tải tiện ích đã giải nén) và chọn thư mục `dual-subtitle-learner`.
-4. Mở một video YouTube, bật nút **CC** (phụ đề gốc Tiếng Anh) — phụ đề song ngữ sẽ hiện ngay lập tức!
+Tải gói cài đặt mới nhất tại [GitHub Releases](https://github.com/cuongcody/dual-subtitle-learner/releases):
 
-## Kiểm thử
+- **Chrome / Brave / Opera / Vivaldi / Arc / Cốc Cốc**:
+  - Tải `dual-subtitle-learner-v<VER>-chrome.zip`, giải nén, mở `chrome://extensions/` (hoặc `brave://extensions/`), bật **Developer mode** → **Load unpacked** chọn thư mục vừa giải nén.
+- **Microsoft Edge**:
+  - Tải `dual-subtitle-learner-v<VER>-edge.zip`, giải nén, mở `edge://extensions/`, bật **Developer mode** → **Load unpacked**.
+- **Mozilla Firefox (Desktop & Android 128+)**:
+  - Tải `dual-subtitle-learner-v<VER>-firefox.zip`. Trên máy tính, mở `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → chọn file `manifest.json` (hoặc file `.zip`).
+- **Safari (macOS & iOS/iPadOS)**:
+  - Chạy `./scripts/convert-safari-macos.sh` (macOS) hoặc `./scripts/convert-ios-safari.sh` (iOS/iPadOS), sau đó mở Xcode để Build & Run.
+
+## Build & Kiểm thử
 
 ```bash
+# Chạy kiểm tra manifest, cú pháp, CSP và unit tests
 node scripts/verify.mjs
+
+# Build trọn bộ gói cho Chrome, Edge và Firefox vào dist/
+./scripts/package.sh
 ```
