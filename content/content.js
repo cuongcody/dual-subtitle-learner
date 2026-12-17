@@ -10,8 +10,8 @@
     formatPhonetic
   } = globalThis.DSL_TEXT_UTILS;
 
-  const MAX_CACHE_SIZE = 1500;
-  const MAX_PERSISTED_VIDEOS = 40;
+  const MAX_CACHE_SIZE = 20000;
+  const MAX_PERSISTED_VIDEOS = 25;
   const PREFETCH_WINDOW_SIZE = 15;
   const FREE_DEBOUNCE_MS = 100;
   const AI_DEBOUNCE_MS = 320;
@@ -1552,17 +1552,27 @@
         map
       };
 
-      // LRU eviction: keep only the most recent MAX_PERSISTED_VIDEOS entries
-      const entries = Object.entries(store);
-      if (entries.length > MAX_PERSISTED_VIDEOS) {
-        entries.sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+      // LRU eviction: keep only the most recent MAX_PERSISTED_VIDEOS entries,
+      // and retry with fewer entries if storage quota is tight on 2h+ videos.
+      const entries = Object.entries(store).sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
+      let limit = Math.min(entries.length, MAX_PERSISTED_VIDEOS);
+      while (limit >= 1) {
         const trimmed = {};
-        for (const [k, v] of entries.slice(0, MAX_PERSISTED_VIDEOS)) {
+        for (const [k, v] of entries.slice(0, limit)) {
           trimmed[k] = v;
         }
-        await chrome.storage.local.set({ [STORAGE_KEYS.VIDEO_CACHE]: trimmed });
-      } else {
-        await chrome.storage.local.set({ [STORAGE_KEYS.VIDEO_CACHE]: store });
+        try {
+          await chrome.storage.local.set({ [STORAGE_KEYS.VIDEO_CACHE]: trimmed });
+          break;
+        } catch (saveErr) {
+          const msg = String(saveErr?.message || '');
+          if (msg.includes('Extension context invalidated')) {
+            teardownDeadContext();
+            break;
+          }
+          if (limit === 1) break;
+          limit = Math.max(1, Math.floor(limit / 2));
+        }
       }
     } catch (err) {
       if (String(err?.message || '').includes('Extension context invalidated')) {
@@ -1572,7 +1582,9 @@
   }
 
   function setCache(key, value) {
-    if (state.translationCache.size >= MAX_CACHE_SIZE) {
+    // Never evict cues belonging to the currently active video (even 6-10h livestreams!)
+    const dynamicLimit = Math.max(MAX_CACHE_SIZE, state.timelineCues.length * 2 + 1000);
+    if (state.translationCache.size >= dynamicLimit) {
       const oldestKey = state.translationCache.keys().next().value;
       state.translationCache.delete(oldestKey);
     }
@@ -1775,12 +1787,10 @@
     const curIdx = findTimelineCueIndex(currentTime);
     const startWin = Math.floor(Math.max(0, curIdx) / PREFETCH_WINDOW_SIZE);
 
-    // Search forward from current playback position, then wrap around from 0
+    // Search forward from current playback position, then wrap around from 0.
+    // Always verify translationCache directly so no missing/evicted cue is ever skipped.
     for (let offset = 0; offset < totalWindows; offset++) {
       const w = (startWin + offset) % totalWindows;
-      const winKey = `${state.prefetchGeneration}|${stage}|${state.settings.targetLang}|${w}`;
-      if (state.prefetchedWindows.has(winKey)) continue;
-
       const s = w * PREFETCH_WINDOW_SIZE;
       const e = Math.min(total, s + PREFETCH_WINDOW_SIZE);
       for (let i = s; i < e; i++) {
@@ -1788,7 +1798,6 @@
           return w;
         }
       }
-      state.prefetchedWindows.add(winKey);
     }
     return -1;
   }
@@ -1798,27 +1807,6 @@
     if (!state.settings.enabled || !state.settings.showTranslation || !state.timelineCues.length) return;
 
     state.prefetchRunning = true;
-    // Pre-fetch IPA phonetics for all upcoming words in this window in parallel (0ms display!)
-    if (state.settings.showPhonetics) {
-      const windowWords = [];
-      for (let i = start; i < end; i++) {
-        const toks = tokenizeSubtitle(state.timelineCues[i].text);
-        for (const t of toks) {
-          if (
-            t.type === 'word' &&
-            /^[a-z][a-z'-]*$/i.test(t.normalized) &&
-            !state.ipaCache.has(t.normalized) &&
-            !state.ipaRequested.has(t.normalized)
-          ) {
-            windowWords.push(t.normalized);
-          }
-        }
-      }
-      if (windowWords.length > 0) {
-        requestPhoneticsForWords(windowWords);
-      }
-    }
-
     const gen = state.prefetchGeneration;
     updateTranslationProgressUI();
 
@@ -2026,11 +2014,20 @@
     }
 
     // Not yet prefetched (e.g. user just opened video or scrubbed far ahead):
-    state.currentTranslatedText = '';
-    state.currentTranslationIsAi = false;
-    scheduleRender();
-    // In Free mode, also fetch this active line immediately (~120ms) so it never stays stuck on '…'
-    if (!useAi) {
+    if (useAi) {
+      const freeFallback = state.translationCache.get(getCacheKey(nextText, 'free'));
+      state.currentTranslatedText = freeFallback || '';
+      state.currentTranslationIsAi = false;
+      scheduleRender();
+      // Immediately fetch this active line with AI (and Free if blank) so it never stays stuck without Vietnamese
+      if (!freeFallback) {
+        requestFreeTranslation(nextText);
+      }
+      requestAiUpgrade(nextText);
+    } else {
+      state.currentTranslatedText = '';
+      state.currentTranslationIsAi = false;
+      scheduleRender();
       requestFreeTranslation(nextText);
     }
     return true;
