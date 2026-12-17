@@ -3199,7 +3199,10 @@
   }
 
   function stopSpeakerClip() {
-    if (state.clipPlayTimer) {
+    if (typeof state.clipPlayTimer === 'function') {
+      state.clipPlayTimer();
+      state.clipPlayTimer = null;
+    } else if (state.clipPlayTimer) {
       clearInterval(state.clipPlayTimer);
       state.clipPlayTimer = null;
     }
@@ -3229,32 +3232,77 @@
 
     const seq = ++state.speakingPracticeSeq;
     const video = state.videoEl;
+    const targetStart = Math.max(0, clip.start);
     const rate = Math.max(0.25, video.playbackRate || 1);
-    const maxWallMs = Math.max(800, ((clip.end - clip.start) / rate) * 1000 + 800);
-    const startedAt = Date.now();
+    const clipDurMs = Math.max(250, ((clip.end - targetStart) / rate) * 1000);
 
-    video.currentTime = Math.max(0, clip.start);
-    video.play().catch(() => {});
+    let pollId = null;
+    let seekFallbackId = null;
+    let startedPlayback = false;
 
-    state.clipPlayTimer = setInterval(() => {
-      if (seq !== state.speakingPracticeSeq || !state.videoEl) {
-        stopSpeakerClip();
-        return;
+    const cleanup = () => {
+      video.removeEventListener('seeked', onSeeked);
+      if (seekFallbackId) {
+        clearTimeout(seekFallbackId);
+        seekFallbackId = null;
       }
-      const reachedEnd = video.currentTime >= clip.end;
-      const timedOut = Date.now() - startedAt >= maxWallMs;
-      if (reachedEnd || timedOut) {
-        stopSpeakerClip();
-        video.pause();
-        if (typeof clip.wordStart === 'number') {
-          video.currentTime = Math.max(0, clip.wordStart + 0.01);
-        }
-        if (targetBtn && targetBtn.isConnected) {
-          lockWordHighlight(targetBtn);
-        }
-        onComplete?.();
+      if (pollId) {
+        clearInterval(pollId);
+        pollId = null;
       }
-    }, 25);
+      if (state.clipPlayTimer === cleanup) {
+        state.clipPlayTimer = null;
+      }
+    };
+    state.clipPlayTimer = cleanup;
+
+    const startPlaybackAfterSeek = () => {
+      if (startedPlayback || seq !== state.speakingPracticeSeq || !state.videoEl) return;
+      startedPlayback = true;
+      video.removeEventListener('seeked', onSeeked);
+      if (seekFallbackId) {
+        clearTimeout(seekFallbackId);
+        seekFallbackId = null;
+      }
+
+      const playStartedAt = Date.now();
+      const maxWallMs = clipDurMs + 700;
+      video.play().catch(() => {});
+
+      pollId = setInterval(() => {
+        if (seq !== state.speakingPracticeSeq || !state.videoEl) {
+          cleanup();
+          return;
+        }
+        if (video.seeking) return;
+        const elapsed = Date.now() - playStartedAt;
+        // Wait at least 80ms after play() before checking end so MSE currentTime settles
+        const reachedEnd = elapsed >= 80 && video.currentTime >= clip.end;
+        const timedOut = elapsed >= maxWallMs;
+        if (reachedEnd || timedOut) {
+          cleanup();
+          video.pause();
+          if (targetBtn && targetBtn.isConnected) {
+            lockWordHighlight(targetBtn);
+          }
+          onComplete?.();
+        }
+      }, 25);
+    };
+
+    const onSeeked = () => startPlaybackAfterSeek();
+
+    // Pause first, seek to clip.start, and ONLY play + watch clip.end once seeking completes
+    video.pause();
+    const needsSeek = Math.abs(video.currentTime - targetStart) > 0.04;
+    if (needsSeek) {
+      video.addEventListener('seeked', onSeeked, { once: true });
+      video.currentTime = targetStart;
+      // Fallback in case browser skips firing 'seeked'
+      seekFallbackId = setTimeout(startPlaybackAfterSeek, 300);
+    } else {
+      startPlaybackAfterSeek();
+    }
   }
 
   function clearSpeakingTargetHighlight() {
