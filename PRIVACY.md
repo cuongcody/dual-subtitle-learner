@@ -25,8 +25,8 @@ To provide instant translations and dictionary definitions, the Extension sends 
 - **Google Translate** (`https://translate.googleapis.com`) — default free subtitle and word translation. See Google's Privacy Policy: https://policies.google.com/privacy
 - **Microsoft Translate** (`https://edge.microsoft.com`, `https://api-edge.cognitive.microsofttranslator.com`) — *optional free translation engine when selected in Settings*.
 - **Free Dictionary API** (`https://api.dictionaryapi.dev`) — for English IPA phonetics, audio pronunciation URLs, and definitions.
-- **Google Gemini API** (`https://generativelanguage.googleapis.com`) — *optional, only if you select Gemini AI and enter your own API key in Settings*.
-- **Anthropic Claude API** (`https://api.anthropic.com`) — *optional, only if you select Claude AI and enter your own API key in Settings*.
+- **Google Gemini API** (`https://generativelanguage.googleapis.com`) — *optional, only if you select Gemini AI and enter your own API key in Settings*, including the sentence you ask to have explained with 🧠 Explain grammar.
+- **Anthropic Claude API** (`https://api.anthropic.com`) — *optional, only if you select Claude AI and enter your own API key in Settings*, including the sentence you ask to have explained with 🧠 Explain grammar.
 - **Your browser's speech recognition service** — *only when you press 🎤*. Audio is processed by the browser vendor (Chrome and Edge send it to Google's / Microsoft's speech service; Safari uses Apple's). The Extension only receives the recognized text, uses it to compute the score locally, and does not store it.
 
 Your optional API keys are stored strictly locally in `chrome.storage.local` and are only sent directly to the respective AI provider when you choose that provider. No personal identifiers, browsing history, cookies, or account credentials are collected by the Extension developer.

@@ -43,6 +43,7 @@
     settings: { ...DEFAULT_SETTINGS },
     savedWords: new Set(), // normalized lowercase words
     translationCache: new Map(),
+    grammarCache: new Map(),
     ipaCache: new Map(), // normalized word -> IPA string
     ipaRequested: new Set(),
     playerEl: null,
@@ -863,6 +864,39 @@
     .dsl-score-heard {
       margin-top: 4px;
       color: #9ca3af;
+      font-size: 12px;
+    }
+    .dsl-grammar-btn {
+      appearance: none;
+      margin-top: 8px;
+      width: 100%;
+      border: 1px solid rgba(129, 140, 248, 0.45);
+      background: rgba(99, 102, 241, 0.14);
+      color: #e0e7ff;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .dsl-grammar-btn:hover {
+      background: rgba(99, 102, 241, 0.28);
+    }
+    .dsl-grammar-btn:disabled {
+      opacity: 0.6;
+      cursor: wait;
+    }
+    .dsl-grammar-box {
+      margin-top: 8px;
+      margin-bottom: 0;
+    }
+    .dsl-grammar-points {
+      margin: 6px 0 0;
+      padding-left: 18px;
+    }
+    .dsl-grammar-error {
+      margin-top: 6px;
+      color: #fca5a5;
       font-size: 12px;
     }
   `;
@@ -2492,6 +2526,99 @@
     renderPopoverContent(response.data, anchorEl, autoSaved);
   }
 
+  function hasOwnAiKey() {
+    const provider = state.settings.translationProvider;
+    if (provider === 'gemini') return Boolean(state.settings.geminiApiKey?.trim());
+    if (provider === 'claude') return Boolean(state.settings.claudeApiKey?.trim());
+    return false;
+  }
+
+  function buildGrammarResultBox(result) {
+    const box = document.createElement('div');
+    box.className = 'dsl-ai-box dsl-grammar-box';
+
+    const badge = document.createElement('div');
+    badge.className = 'dsl-ai-badge';
+    badge.textContent = result.provider === 'claude' ? 'Claude Grammar' : 'Gemini Grammar';
+    box.appendChild(badge);
+
+    if (result.structure) {
+      const structureEl = document.createElement('div');
+      structureEl.className = 'dsl-ai-phrase';
+      structureEl.textContent = result.structure;
+      box.appendChild(structureEl);
+    }
+
+    if (result.explanation) {
+      const explanationEl = document.createElement('div');
+      explanationEl.textContent = result.explanation;
+      box.appendChild(explanationEl);
+    }
+
+    if (Array.isArray(result.points) && result.points.length > 0) {
+      const list = document.createElement('ul');
+      list.className = 'dsl-grammar-points';
+      for (const point of result.points) {
+        const li = document.createElement('li');
+        li.textContent = point;
+        list.appendChild(li);
+      }
+      box.appendChild(list);
+    }
+
+    return box;
+  }
+
+  function appendGrammarSection(containerEl, sentence, anchorEl) {
+    const cacheKey = `${state.settings.translationProvider}|${state.settings.targetLang}|${sentence}`;
+    const cached = state.grammarCache.get(cacheKey);
+    if (cached) {
+      containerEl.appendChild(buildGrammarResultBox(cached));
+      return;
+    }
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dsl-grammar-btn';
+    btn.textContent = '🧠 Explain grammar';
+
+    btn.addEventListener('click', async () => {
+      const seq = state.lookupSeq;
+      btn.disabled = true;
+      btn.textContent = 'Explaining…';
+      containerEl.querySelector('.dsl-grammar-error')?.remove();
+
+      const res = await sendMessage(MESSAGE_TYPES.EXPLAIN_GRAMMAR, {
+        sentence,
+        targetLang: state.settings.targetLang,
+        previousLines: state.recentLines.slice(-2),
+        videoTitle: getCurrentVideoTitle()
+      });
+
+      if (seq !== state.lookupSeq || !state.popoverOpen) return;
+
+      if (res?.ok && res.data) {
+        if (state.grammarCache.size >= 50) {
+          const oldestKey = state.grammarCache.keys().next().value;
+          state.grammarCache.delete(oldestKey);
+        }
+        state.grammarCache.set(cacheKey, res.data);
+        btn.replaceWith(buildGrammarResultBox(res.data));
+        positionPopover(anchorEl);
+      } else {
+        btn.disabled = false;
+        btn.textContent = '🧠 Explain grammar';
+        const errEl = document.createElement('div');
+        errEl.className = 'dsl-grammar-error';
+        errEl.textContent = `Couldn't explain: ${res?.error || 'unknown error'}`;
+        containerEl.appendChild(errEl);
+        positionPopover(anchorEl);
+      }
+    });
+
+    containerEl.appendChild(btn);
+  }
+
   function renderPopoverContent(info, anchorEl, autoSaved = false) {
     if (!state.popoverEl) return;
     state.popoverEl.replaceChildren();
@@ -2630,6 +2757,9 @@
         ctxTr.className = 'dsl-pop-context-tr';
         ctxTr.textContent = info.contextTranslation;
         ctxWrap.appendChild(ctxTr);
+      }
+      if (hasOwnAiKey()) {
+        appendGrammarSection(ctxWrap, info.contextSentence, anchorEl);
       }
       state.popoverEl.appendChild(ctxWrap);
     }

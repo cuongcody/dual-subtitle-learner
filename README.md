@@ -15,6 +15,7 @@ A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave,
 - **Full Visual Customization**: Custom source/target/highlight/background colors, opacity (0–100%), draggable overlay, and keyboard shortcuts (`A/S/D/V`).
 - **Loop & Slow Down**: Loop any subtitle line (`R` or 🔁) and slow playback to 0.75× / 0.5× to catch fast speech.
 - **Speaking Score**: Press 🎤, say the subtitle line, and see which words you got right with a % score (Chrome, Edge, Safari).
+- **AI Grammar Breakdown**: One click in the word popup explains the sentence's structure, tense and idioms in your language (own Gemini / Claude key).
 
 ## Supported Browsers & Installation
 
