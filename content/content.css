@@ -51,3 +51,55 @@
   color: #111827;
   background: #fde047;
 }
+
+/* Phone (m.youtube.com) — panel under the video. It is a sibling of #player-container-id, not a
+   child: YouTube's tap layer is sized to that container and would otherwise cover the panel. */
+#dsl-overlay-host.is-phone-panel {
+  position: fixed;
+  inset: auto;
+  left: 0;
+  right: 0;
+  display: block;
+  z-index: 3;
+  pointer-events: auto;
+  min-height: 42px;
+  background: #0f0f0f;
+}
+
+/* Reserve the panel's height so it never hides the title and comments under the player */
+html.dsl-phone-panel .player-placeholder {
+  margin-bottom: var(--dsl-phone-panel-height, 0px) !important;
+}
+
+/* Phone — fill-the-screen mode: our overlay sits above YouTube's tap layer, inside the player container */
+#dsl-overlay-host.is-phone-fill {
+  z-index: 30;
+}
+
+html.dsl-phone-fill #player-container-id {
+  position: fixed !important;
+  inset: 0 !important;
+  width: 100vw !important;
+  height: 100dvh !important;
+  z-index: 2000 !important;
+  background: #000 !important;
+}
+
+html.dsl-phone-fill #player-container-id #player {
+  padding: 0 !important;
+}
+
+html.dsl-phone-fill #player-container-id #player,
+html.dsl-phone-fill #player-container-id #movie_player,
+html.dsl-phone-fill #player-container-id .html5-video-container {
+  width: 100% !important;
+  height: 100% !important;
+}
+
+html.dsl-phone-fill #player-container-id video.html5-main-video {
+  width: 100% !important;
+  height: 100% !important;
+  left: 0 !important;
+  top: 0 !important;
+  object-fit: contain !important;
+}

@@ -18,6 +18,13 @@
   const CLIP_TIMEOUT_SLACK_MS = 800;
 
   const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+
+  // Phones get the mobile site; desktop and iPad (desktop site) keep the in-player overlay
+  const IS_PHONE_SITE = location.hostname === 'm.youtube.com';
+  const landscapeQuery = window.matchMedia('(orientation: landscape)');
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const ENTER_FILL_ICON_PATH = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
+  const EXIT_FILL_ICON_PATH = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5';
   const SPEECH_LANGS = {
     auto: 'en-US',
     en: 'en-US',
@@ -120,6 +127,11 @@
     lookupSeq: 0,
     pausedByLookup: false,
     popoverOpen: false,
+    lookupPracticeTarget: null, // { text, wordIdx, clip, lineText } for the popup's 🎤 on phones
+    phoneLayout: '', // '' | 'panel' | 'fill'
+    phoneFillOverride: null, // null follows orientation; true/false after the ⛶ button
+    stopPhonePanelSync: null,
+    fillBtnEl: null,
     renderScheduled: false,
     attachPollTimer: null,
     captionPollTimer: null
@@ -599,6 +611,118 @@
       }
     }
 
+    /* Phone (m.youtube.com) — panel below the video, outside YouTube's tap layer */
+    .dsl-top-hud .dsl-mobile-pill {
+      position: static;
+    }
+
+    /* The HUD itself ignores taps (pointer-events: none); each control opts back in */
+    .dsl-fill-btn {
+      pointer-events: auto;
+    }
+
+    :host(.is-phone-panel) .dsl-help-wrap,
+    :host(.is-phone-fill) .dsl-help-wrap,
+    :host(.is-phone-panel) .dsl-drag-handle,
+    :host(.is-phone-fill) .dsl-drag-handle {
+      display: none !important;
+    }
+
+    :host(.is-phone-panel) .dsl-top-hud {
+      top: 7px;
+      right: 8px;
+    }
+
+    :host(.is-phone-panel) .dsl-stage {
+      position: static;
+      transform: none !important;
+      max-width: none;
+      width: auto;
+      display: block;
+      padding: 42px 10px 10px;
+    }
+
+    :host(.is-phone-panel) .dsl-stage.is-empty {
+      display: none;
+    }
+
+    :host(.is-phone-panel) .dsl-subtitle-box {
+      position: static;
+      contain: none;
+      width: auto;
+      max-width: none;
+      max-height: none;
+      overflow: visible;
+      padding: 0;
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+    }
+
+    :host(.is-phone-panel) .dsl-practice-controls {
+      top: 7px;
+      left: 8px;
+      right: auto;
+      opacity: 1;
+    }
+
+    :host(.is-phone-panel) .dsl-toast {
+      position: absolute;
+      bottom: calc(100% + 8px);
+      left: 50%;
+      transform: translate(-50%, 4px);
+      white-space: nowrap;
+    }
+
+    :host(.is-phone-panel) .dsl-toast.is-visible {
+      transform: translate(-50%, 0);
+    }
+
+    :host(.is-phone-panel) .dsl-stage[data-size="small"] .dsl-source-line { font-size: 15px; }
+    :host(.is-phone-panel) .dsl-stage[data-size="small"] .dsl-target-line { font-size: 13px; }
+    :host(.is-phone-panel) .dsl-stage[data-size="medium"] .dsl-source-line { font-size: 17px; }
+    :host(.is-phone-panel) .dsl-stage[data-size="medium"] .dsl-target-line { font-size: 14.5px; }
+    :host(.is-phone-panel) .dsl-stage[data-size="large"] .dsl-source-line { font-size: 20px; }
+    :host(.is-phone-panel) .dsl-stage[data-size="large"] .dsl-target-line { font-size: 16.5px; }
+
+    /* Phone — fill-the-screen mode (replaces iOS fullscreen, which shows no page content) */
+    /* Top-centre: YouTube keeps its unmute button top-left and CC/settings top-right */
+    :host(.is-phone-fill) .dsl-top-hud {
+      top: 12px;
+      left: 50%;
+      right: auto;
+      transform: translateX(-50%);
+    }
+
+    :host(.is-phone-fill) .dsl-stage {
+      left: 50%;
+      right: auto;
+      bottom: 72px;
+      transform: translateX(-50%) !important;
+      width: max-content;
+      max-width: min(88%, 760px);
+    }
+
+    /* No scroll clipping here: the 🔁 / speed / 🎤 row sits just above the box */
+    :host(.is-phone-fill) .dsl-subtitle-box {
+      box-sizing: border-box;
+      max-width: 100%;
+      max-height: none;
+      overflow: visible;
+      padding: 4px 12px 6px;
+    }
+
+    :host(.is-phone-fill) .dsl-practice-controls {
+      opacity: 1;
+    }
+
+    :host(.is-phone-fill) .dsl-stage[data-size="small"] .dsl-source-line { font-size: 13px; }
+    :host(.is-phone-fill) .dsl-stage[data-size="small"] .dsl-target-line { font-size: 11.5px; }
+    :host(.is-phone-fill) .dsl-stage[data-size="medium"] .dsl-source-line { font-size: 15px; }
+    :host(.is-phone-fill) .dsl-stage[data-size="medium"] .dsl-target-line { font-size: 13px; }
+    :host(.is-phone-fill) .dsl-stage[data-size="large"] .dsl-source-line { font-size: 18px; }
+    :host(.is-phone-fill) .dsl-stage[data-size="large"] .dsl-target-line { font-size: 15px; }
+
     /* Interactive word chips */
     .dsl-word {
       appearance: none;
@@ -1054,6 +1178,7 @@
     if (state.playerEl) {
       state.playerEl.classList.remove('dsl-hide-native');
     }
+    clearPhoneLayout();
     if (state.hostEl) {
       state.hostEl.remove();
       state.hostEl = null;
@@ -1417,6 +1542,13 @@
     topHud.append(helpWrap, progressWrap);
 
     shadow.append(styleEl, mobilePill, topHud, stage, popover);
+    let fillBtn = null;
+    if (IS_PHONE_SITE) {
+      fillBtn = createFillButton();
+      // One row for every HUD item: the DS pill used to overlap the progress ring on phones
+      topHud.prepend(fillBtn);
+      topHud.append(mobilePill);
+    }
     playerEl.appendChild(host);
 
     state.hostEl = host;
@@ -1439,6 +1571,7 @@
     state.micBtnEl = micBtn;
     state.scorePanelEl = scorePanel;
     state.popoverEl = popover;
+    state.fillBtnEl = fillBtn;
 
     applySubtitleOffset();
     applySubtitleAppearance();
@@ -1446,6 +1579,9 @@
     syncPlayerToggleButton();
     syncSpeedButton();
     updateTranslationProgressUI();
+    // A rebuilt host starts unplaced: drop the old layout, its panel sync and its <html> classes
+    clearPhoneLayout();
+    applyPhoneLayout();
   }
 
   function hexToRgb(hex, fallback = [12, 14, 20]) {
@@ -1485,6 +1621,119 @@
       '--dsl-box-shadow',
       alpha > 0.05 ? `0 6px 20px rgba(0, 0, 0, ${(alpha * 0.5).toFixed(2)})` : 'none'
     );
+  }
+
+  function pickPhoneLayout(isLandscape, fillOverride) {
+    const isFill = fillOverride ?? isLandscape;
+    return isFill ? 'fill' : 'panel';
+  }
+
+  function createFillButton() {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dsl-help-pill dsl-fill-btn';
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      toggleFillScreen();
+    });
+    renderFillButtonIcon(btn, false);
+    return btn;
+  }
+
+  function renderFillButtonIcon(btn, isFill) {
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', '15');
+    svg.setAttribute('height', '15');
+    svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(SVG_NS, 'path');
+    path.setAttribute('d', isFill ? EXIT_FILL_ICON_PATH : ENTER_FILL_ICON_PATH);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', 'currentColor');
+    path.setAttribute('stroke-width', '2.2');
+    path.setAttribute('stroke-linecap', 'round');
+    path.setAttribute('stroke-linejoin', 'round');
+    svg.appendChild(path);
+    btn.replaceChildren(svg);
+    btn.title = isFill ? 'Exit fill screen' : 'Fill the screen';
+    btn.setAttribute('aria-label', btn.title);
+  }
+
+  /**
+   * Phone layout: 'panel' puts subtitles in a strip under the video, 'fill' pins the player to the
+   * whole screen with subtitles on top. Both keep our overlay outside YouTube's mobile tap layer.
+   */
+  function applyPhoneLayout() {
+    if (!IS_PHONE_SITE || !state.hostEl || !state.playerEl) return;
+    const playerContainer = state.playerEl.closest('#player-container-id');
+    const isWatchPage = location.pathname === '/watch' && Boolean(playerContainer);
+    const layout = isWatchPage ? pickPhoneLayout(landscapeQuery.matches, state.phoneFillOverride) : '';
+    if (layout === state.phoneLayout) return;
+
+    state.phoneLayout = layout;
+    const isFill = layout === 'fill';
+    const isPanel = layout === 'panel';
+    placePhoneHost(layout, playerContainer);
+    state.hostEl.classList.toggle('is-phone-fill', isFill);
+    state.hostEl.classList.toggle('is-phone-panel', isPanel);
+    document.documentElement.classList.toggle('dsl-phone-fill', isFill);
+    document.documentElement.classList.toggle('dsl-phone-panel', isPanel);
+    if (state.fillBtnEl) {
+      renderFillButtonIcon(state.fillBtnEl, isFill);
+    }
+    syncPhonePanelPosition(isPanel ? playerContainer : null);
+    closeWordPopover();
+    // YouTube recomputes the <video> box on window resize
+    window.dispatchEvent(new Event('resize'));
+  }
+
+  function placePhoneHost(layout, playerContainer) {
+    const host = state.hostEl;
+    if (layout === 'fill') {
+      if (host.parentElement !== playerContainer) playerContainer.appendChild(host);
+      return;
+    }
+    if (layout === 'panel') {
+      // A child of the container would stretch YouTube's tap layer (sized to the container) over the panel
+      if (host.previousElementSibling !== playerContainer) playerContainer.after(host);
+      return;
+    }
+    if (host.parentElement !== state.playerEl) state.playerEl.appendChild(host);
+  }
+
+  function syncPhonePanelPosition(playerContainer) {
+    state.stopPhonePanelSync?.();
+    state.stopPhonePanelSync = null;
+    if (!playerContainer || typeof ResizeObserver === 'undefined') return;
+
+    const host = state.hostEl;
+    const syncPanel = () => {
+      host.style.top = `${Math.round(playerContainer.getBoundingClientRect().bottom)}px`;
+      const panelHeight = Math.ceil(host.getBoundingClientRect().height);
+      document.documentElement.style.setProperty('--dsl-phone-panel-height', `${panelHeight}px`);
+    };
+    const observer = new ResizeObserver(syncPanel);
+    observer.observe(playerContainer);
+    observer.observe(host);
+    window.addEventListener('scroll', syncPanel, { passive: true });
+    state.stopPhonePanelSync = () => {
+      observer.disconnect();
+      window.removeEventListener('scroll', syncPanel);
+      host.style.top = '';
+    };
+    syncPanel();
+  }
+
+  function toggleFillScreen() {
+    state.phoneFillOverride = state.phoneLayout !== 'fill';
+    applyPhoneLayout();
+  }
+
+  function clearPhoneLayout() {
+    state.stopPhonePanelSync?.();
+    state.stopPhonePanelSync = null;
+    state.phoneLayout = '';
+    document.documentElement.classList.remove('dsl-phone-fill', 'dsl-phone-panel');
   }
 
   function applySubtitleOffset() {
@@ -1669,9 +1918,9 @@
           btn.append(ipaSpan, textSpan);
           btn.dataset.word = token.text;
           btn.dataset.normalized = token.normalized;
-          btn.title = SpeechRecognitionCtor
-            ? 'Click: practise speaking · Double-click: look up word'
-            : 'Click to look up word';
+          const isClickToPractise = SpeechRecognitionCtor && !IS_PHONE_SITE;
+          const lookupHint = IS_PHONE_SITE ? 'Tap to look up word' : 'Click to look up word';
+          btn.title = isClickToPractise ? 'Click: practise speaking · Double-click: look up word' : lookupHint;
           btn.addEventListener('click', (event) => {
             event.stopPropagation();
             if (event.shiftKey && state.lastClickedWordIdx >= 0 && state.lastClickedWordIdx !== currentIdx) {
@@ -1690,15 +1939,21 @@
               }
             }
             state.lastClickedWordIdx = currentIdx;
+            const wordClip = buildWordClip(computedTimes[currentIdx] || null, activeCue);
 
-            if (!SpeechRecognitionCtor) {
-              openWordPopover(token.text, btn);
+            // Phones have no reliable double-tap: a tap looks the word up and practice moves into the popup
+            if (!isClickToPractise) {
+              openWordPopover(token.text, btn, {
+                text: token.text,
+                wordIdx: currentIdx,
+                clip: wordClip,
+                lineText: state.currentSourceText
+              });
               return;
             }
 
             // Delay briefly so a double-click opens dictionary lookup without triggering mic
             clearTimeout(state.wordClickTimer);
-            const wordClip = buildWordClip(computedTimes[currentIdx] || null, activeCue);
             state.wordClickTimer = setTimeout(() => {
               state.wordClickTimer = null;
               startSpeakingPractice(token.text, currentIdx, wordClip, true);
@@ -2520,7 +2775,11 @@
       state.playerEl.querySelector('.caption-window') ||
       document.querySelector('.ytp-caption-window-container');
     if (container) {
-      const segments = container.querySelectorAll('.ytp-caption-segment, .captions-text span, .caption-visual-line');
+      // The mobile site nests .ytp-caption-segment inside .caption-visual-line: matching both read lines twice
+      let segments = container.querySelectorAll('.ytp-caption-segment');
+      if (!segments.length) {
+        segments = container.querySelectorAll('.captions-text span, .caption-visual-line');
+      }
       if (segments.length) {
         const parts = [];
         for (const seg of segments) {
@@ -2657,6 +2916,29 @@
     state.popoverEl.style.top = `${Math.round(top)}px`;
   }
 
+  function createLookupPractiseButton() {
+    const target = state.lookupPracticeTarget;
+    if (!IS_PHONE_SITE || !SpeechRecognitionCtor || !target) return null;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'dsl-icon-btn';
+    btn.textContent = '🎤';
+    btn.title = 'Hear the speaker, then say this word';
+    btn.setAttribute('aria-label', 'Practise saying this word');
+    btn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      // Stay paused: the speaker clip plays next and parks on the word
+      state.pausedByLookup = false;
+      closeWordPopover();
+      if (target.lineText !== state.currentSourceText) {
+        startSpeakingPractice(target.text);
+        return;
+      }
+      startSpeakingPractice(target.text, target.wordIdx, target.clip, true);
+    });
+    return btn;
+  }
+
   function closeWordPopover() {
     if (!state.popoverOpen) return;
     state.popoverOpen = false;
@@ -2671,8 +2953,9 @@
     }
   }
 
-  async function openWordPopover(rawWord, anchorEl) {
+  async function openWordPopover(rawWord, anchorEl, practiceTarget = null) {
     if (!state.popoverEl) return;
+    state.lookupPracticeTarget = practiceTarget;
 
     const cleanWord = String(rawWord || '').trim();
     if (!cleanWord) return;
@@ -2903,7 +3186,12 @@
     closeBtn.setAttribute('aria-label', 'Close');
     closeBtn.addEventListener('click', closeWordPopover);
 
-    topActions.append(speakBtn, closeBtn);
+    topActions.append(speakBtn);
+    const practiseBtn = createLookupPractiseButton();
+    if (practiseBtn) {
+      topActions.append(practiseBtn);
+    }
+    topActions.append(closeBtn);
     header.append(titleGroup, topActions);
     state.popoverEl.appendChild(header);
 
@@ -3712,8 +4000,17 @@
       handleCaptionMutation();
     }, 70);
 
+    if (IS_PHONE_SITE) {
+      landscapeQuery.addEventListener('change', () => {
+        state.phoneFillOverride = null;
+        applyPhoneLayout();
+      });
+    }
+
     // Lightweight periodic check only when player or caption container isn't attached yet
     state.attachPollTimer = setInterval(() => {
+      // Also catches mobile-site navigation (into and out of /watch)
+      applyPhoneLayout();
       if (!state.playerEl || !state.playerEl.isConnected) {
         findAndAttachPlayer();
       } else {

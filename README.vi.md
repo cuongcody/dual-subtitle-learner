@@ -16,6 +16,7 @@ Tiện ích mở rộng đa trình duyệt (Manifest V3) hỗ trợ **Chrome, Mi
 - **Lặp câu & Giảm tốc độ**: Lặp lại một câu phụ đề (`R` hoặc 🔁) và giảm tốc độ phát xuống 0.75× / 0.5× để nghe rõ đoạn nói nhanh.
 - **Chấm điểm phát âm**: Click vào 1 từ để highlight và đọc thử ngay (double-click để tra nghĩa), hoặc nhấn 🎤 để đọc cả câu phụ đề và xem từ nào đúng/sai cùng điểm % (Chrome, Edge, Safari).
 - **Phân tích ngữ pháp bằng AI**: Một cú nhấp trong popup từ vựng giải thích cấu trúc câu, thì và thành ngữ bằng ngôn ngữ của bạn (cần API key Gemini / Claude riêng).
+- **Giao diện tối ưu cho điện thoại (`m.youtube.com`)**: Dải phụ đề ngay dưới video khi cầm dọc + chế độ tràn màn hình (`⛶`) khi xoay ngang (thay cho iOS fullscreen), tap vào từ để tra nghĩa và luyện đọc `🎤` ngay trong popup trên iPhone Safari & Firefox Android.
 
 ## Hỗ trợ đa trình duyệt & Cài đặt
 
@@ -29,6 +30,8 @@ Tải gói cài đặt mới nhất tại [GitHub Releases](https://github.com/c
   - Tải `dual-subtitle-learner-v<VER>-firefox.zip`. Trên máy tính, mở `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → chọn file `manifest.json` (hoặc file `.zip`).
 - **Safari (macOS & iOS/iPadOS)**:
   - Chạy `./scripts/convert-safari-macos.sh` (macOS) hoặc `./scripts/convert-ios-safari.sh` (iOS/iPadOS), sau đó mở Xcode để Build & Run.
+
+**Dùng trên điện thoại hoặc TV?** Xem hướng dẫn chi tiết từng bước cho iPhone, Android và TV tại [docs/mobile-and-tv-setup.md](docs/mobile-and-tv-setup.md).
 
 ## Build & Kiểm thử
 

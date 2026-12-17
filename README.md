@@ -16,6 +16,7 @@ A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave,
 - **Loop & Slow Down**: Loop any subtitle line (`R` or 🔁) and slow playback to 0.75× / 0.5× to catch fast speech.
 - **Speaking Score**: Click any word to highlight and practise saying it (double-click to look up meaning), or press 🎤 to speak the whole line and get a word-by-word % score (Chrome, Edge, Safari).
 - **AI Grammar Breakdown**: One click in the word popup explains the sentence's structure, tense and idioms in your language (own Gemini / Claude key).
+- **Mobile Phone Layout (`m.youtube.com`)**: Portrait subtitle strip under the video + landscape fill-screen mode (`⛶` button) with tap-to-lookup dictionary and in-popup `🎤` word practice for iPhone Safari & Firefox Android.
 
 ## Supported Browsers & Installation
 
@@ -29,6 +30,8 @@ Download the latest browser packages from [GitHub Releases](https://github.com/c
   - Download `dual-subtitle-learner-v<VER>-firefox.zip`. On Desktop, open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → select `manifest.json` inside the unzipped folder (or the `.zip`).
 - **Safari (macOS & iOS/iPadOS)**:
   - Run `./scripts/convert-safari-macos.sh` (macOS) or `./scripts/convert-ios-safari.sh` (iOS/iPadOS), then build & run in Xcode.
+
+**On a phone or a TV?** See [docs/mobile-and-tv-setup.md](docs/mobile-and-tv-setup.md) for step-by-step setup on iPhone, Android and TV.
 
 ## Build & Verification
 
