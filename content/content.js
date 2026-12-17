@@ -9,7 +9,27 @@
     parseYouTubeTimedText,
     formatPhonetic
   } = globalThis.DSL_TEXT_UTILS;
-  const { getNextPlaybackRate, getLoopAction } = globalThis.DSL_PRACTICE_UTILS;
+  const { getNextPlaybackRate, getLoopAction, scorePronunciation } = globalThis.DSL_PRACTICE_UTILS;
+
+  const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+  const SPEECH_LANGS = {
+    auto: 'en-US',
+    en: 'en-US',
+    ja: 'ja-JP',
+    ko: 'ko-KR',
+    'zh-CN': 'zh-CN',
+    fr: 'fr-FR',
+    de: 'de-DE',
+    es: 'es-ES'
+  };
+  const SPEECH_ERROR_MESSAGES = {
+    'not-allowed': '🎤 Microphone blocked — allow it for youtube.com in the address bar',
+    'service-not-allowed': '🎤 Speech recognition is blocked in this browser',
+    'no-speech': "🎤 Didn't hear anything — try again",
+    'audio-capture': '🎤 No microphone found',
+    network: '🎤 Speech service unreachable — check your connection',
+    aborted: '🎤 Cancelled'
+  };
 
   const MAX_CACHE_SIZE = 20000;
   const MAX_PERSISTED_VIDEOS = 25;
@@ -36,6 +56,10 @@
     practiceControlsEl: null,
     speedBtnEl: null,
     loopBtnEl: null,
+    micBtnEl: null,
+    speechRecognition: null,
+    scorePanelEl: null,
+    scoreLineText: '',
     loopCue: null, // cue object locked for looping, or null
     isSpeedSetByExtension: false,
     popoverEl: null,
@@ -760,7 +784,7 @@
       transition: opacity 0.15s ease;
     }
     .dsl-subtitle-box:hover .dsl-practice-controls,
-    .dsl-practice-controls:has(.is-active) {
+    .dsl-practice-controls:has(.is-active, .is-listening) {
       opacity: 1;
     }
     @media (hover: none) {
@@ -787,6 +811,59 @@
     .dsl-ctrl-btn.is-active {
       border-color: #fde047;
       color: #fde047;
+    }
+    .dsl-ctrl-btn.is-listening {
+      border-color: #f87171;
+      color: #f87171;
+      animation: dsl-pulse 1s ease-in-out infinite;
+    }
+    @keyframes dsl-pulse {
+      50% {
+        opacity: 0.55;
+      }
+    }
+    .dsl-score-panel {
+      margin-top: 6px;
+      padding: 6px 8px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.06);
+      font-size: 13px;
+      text-align: left;
+    }
+    .dsl-score-head {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-bottom: 4px;
+    }
+    .dsl-score-badge {
+      font-weight: 700;
+      padding: 1px 8px;
+      border-radius: 999px;
+    }
+    .dsl-score-badge.is-good {
+      background: #059669;
+      color: #fff;
+    }
+    .dsl-score-badge.is-ok {
+      background: #d97706;
+      color: #fff;
+    }
+    .dsl-score-badge.is-low {
+      background: #dc2626;
+      color: #fff;
+    }
+    .dsl-score-word.is-hit {
+      color: #34d399;
+    }
+    .dsl-score-word.is-miss {
+      color: #f87171;
+      text-decoration: underline wavy;
+    }
+    .dsl-score-heard {
+      margin-top: 4px;
+      color: #9ca3af;
+      font-size: 12px;
     }
   `;
 
@@ -1004,10 +1081,27 @@
 
     practiceControls.append(loopBtn, speedBtn);
 
+    let micBtn = null;
+    if (SpeechRecognitionCtor) {
+      micBtn = document.createElement('button');
+      micBtn.type = 'button';
+      micBtn.className = 'dsl-ctrl-btn';
+      micBtn.textContent = '🎤';
+      micBtn.title = 'Say this line and get a score';
+      micBtn.setAttribute('aria-label', 'Practise speaking this line');
+      micBtn.addEventListener('click', () => startSpeakingPractice());
+      practiceControls.append(micBtn);
+    }
+
+    const scorePanel = document.createElement('div');
+    scorePanel.className = 'dsl-score-panel';
+    scorePanel.hidden = true;
+    scorePanel.setAttribute('aria-live', 'polite');
+
     const toast = document.createElement('div');
     toast.className = 'dsl-toast';
 
-    box.append(dragHandle, practiceControls, sourceLine, targetLine);
+    box.append(dragHandle, practiceControls, sourceLine, targetLine, scorePanel);
     stage.append(toast, box);
 
     const popover = document.createElement('div');
@@ -1128,6 +1222,8 @@
     state.practiceControlsEl = practiceControls;
     state.loopBtnEl = loopBtn;
     state.speedBtnEl = speedBtn;
+    state.micBtnEl = micBtn;
+    state.scorePanelEl = scorePanel;
     state.popoverEl = popover;
 
     applySubtitleOffset();
@@ -1290,9 +1386,14 @@
     state.overlayRoot.dataset.size = state.settings.fontSize || 'medium';
 
     if (!state.settings.enabled || !state.currentSourceText) {
+      hideScorePanel();
       state.overlayRoot.classList.add('is-empty');
       updateNativeCaptionVisibility();
       return;
+    }
+
+    if (state.scoreLineText && state.scoreLineText !== state.currentSourceText) {
+      hideScorePanel();
     }
 
     state.overlayRoot.classList.remove('is-empty');
@@ -2730,6 +2831,109 @@
     state.loopBtnEl?.classList.toggle('is-active', Boolean(state.loopCue));
   }
 
+  function hideScorePanel() {
+    if (state.scorePanelEl) {
+      state.scorePanelEl.hidden = true;
+    }
+    state.scoreLineText = '';
+  }
+
+  function renderScorePanel(lineText, result) {
+    if (!state.scorePanelEl) return;
+    state.scoreLineText = lineText;
+
+    const head = document.createElement('div');
+    head.className = 'dsl-score-head';
+
+    const badge = document.createElement('span');
+    const tier = result.score >= 80 ? 'is-good' : result.score >= 50 ? 'is-ok' : 'is-low';
+    badge.className = `dsl-score-badge ${tier}`;
+    badge.textContent = `🎤 ${result.score}%`;
+
+    const retryBtn = document.createElement('button');
+    retryBtn.type = 'button';
+    retryBtn.className = 'dsl-ctrl-btn';
+    retryBtn.textContent = '↻ Try again';
+    retryBtn.addEventListener('click', () => startSpeakingPractice());
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'dsl-ctrl-btn';
+    closeBtn.textContent = '×';
+    closeBtn.setAttribute('aria-label', 'Close score');
+    closeBtn.addEventListener('click', () => hideScorePanel());
+
+    head.append(badge, retryBtn, closeBtn);
+
+    const wordsRow = document.createElement('div');
+    result.words.forEach((item, index) => {
+      if (index > 0) wordsRow.append(document.createTextNode(' '));
+      const span = document.createElement('span');
+      span.className = `dsl-score-word ${item.matched ? 'is-hit' : 'is-miss'}`;
+      span.textContent = item.text;
+      wordsRow.append(span);
+    });
+
+    const heardRow = document.createElement('div');
+    heardRow.className = 'dsl-score-heard';
+    heardRow.textContent = result.heard ? `Heard: "${result.heard}"` : 'Heard: (nothing)';
+
+    state.scorePanelEl.replaceChildren(head, wordsRow, heardRow);
+    state.scorePanelEl.hidden = false;
+  }
+
+  function startSpeakingPractice() {
+    if (!SpeechRecognitionCtor) return;
+    if (state.speechRecognition) {
+      state.speechRecognition.abort();
+      return;
+    }
+    const lineText = state.currentSourceText;
+    if (!lineText) {
+      showToast('No subtitle line to practise');
+      return;
+    }
+    if (state.videoEl && !state.videoEl.paused) {
+      state.videoEl.pause();
+    }
+
+    const recognition = new SpeechRecognitionCtor();
+    recognition.lang = SPEECH_LANGS[state.settings.sourceLang] || 'en-US';
+    recognition.continuous = false;
+    recognition.interimResults = false;
+    recognition.maxAlternatives = 3;
+
+    recognition.onresult = (event) => {
+      const transcripts = Array.from(event.results?.[0] || [], (alt) => alt.transcript);
+      let best = scorePronunciation(lineText, '');
+      for (const transcript of transcripts) {
+        const candidate = scorePronunciation(lineText, transcript);
+        if (candidate.score >= best.score) best = candidate;
+      }
+      renderScorePanel(lineText, best);
+    };
+
+    recognition.onerror = (event) => {
+      showToast(SPEECH_ERROR_MESSAGES[event.error] || '🎤 Speech recognition failed');
+    };
+
+    recognition.onend = () => {
+      state.speechRecognition = null;
+      state.micBtnEl?.classList.remove('is-listening');
+    };
+
+    state.speechRecognition = recognition;
+    state.micBtnEl?.classList.add('is-listening');
+    showToast('🎤 Listening… say the line');
+    try {
+      recognition.start();
+    } catch {
+      state.speechRecognition = null;
+      state.micBtnEl?.classList.remove('is-listening');
+      showToast('🎤 Speech recognition failed');
+    }
+  }
+
   function toggleLoopLine() {
     if (state.loopCue) {
       setLoopCue(null);
@@ -2885,6 +3089,8 @@
   // Handle YouTube SPA navigation between videos
   window.addEventListener('yt-navigate-finish', () => {
     closeWordPopover();
+    state.speechRecognition?.abort();
+    hideScorePanel();
     setLoopCue(null);
     if (state.isSpeedSetByExtension && state.videoEl) {
       state.videoEl.playbackRate = 1;
