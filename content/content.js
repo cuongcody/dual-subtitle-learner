@@ -1690,10 +1690,13 @@
             // Delay briefly so a double-click opens dictionary lookup without triggering mic
             clearTimeout(state.wordClickTimer);
             const wordSlot = computedTimes[currentIdx] || null;
+            const cueFloor = activeCue ? activeCue.start : 0;
+            const cueCeil = activeCue ? Math.max(activeCue.start + 0.25, activeCue.end - 0.04) : Infinity;
             const wordClip = wordSlot
               ? {
-                  start: Math.max(0, wordSlot.start - 0.15),
-                  end: Math.max(wordSlot.end + 0.18, wordSlot.start + 0.55)
+                  start: Math.max(cueFloor, wordSlot.start - 0.12),
+                  end: Math.min(cueCeil, Math.max(wordSlot.end + 0.06, wordSlot.start + 0.42)),
+                  wordStart: wordSlot.start
                 }
               : null;
             state.wordClickTimer = setTimeout(() => {
@@ -1835,6 +1838,8 @@
 
   function syncWordHighlight(currentTime) {
     if (!state.settings.karaokeHighlight || !state.renderedWordSlots.length) return;
+    // Keep highlight locked on the selected word while practising or replaying its Listen clip
+    if (state.speakingTargetBtn?.isConnected) return;
     let activeIdx = -1;
     const slots = state.renderedWordSlots;
     for (let i = 0; i < slots.length; i++) {
@@ -3182,6 +3187,17 @@
     state.loopBtnEl?.classList.toggle('is-active', Boolean(state.loopCue));
   }
 
+  function lockWordHighlight(targetBtn) {
+    if (!targetBtn || !targetBtn.isConnected) return;
+    state.speakingTargetBtn = targetBtn;
+    state.lastActiveWordIdx = -1;
+    for (const slot of state.renderedWordSlots) {
+      slot.btn.classList.toggle('is-speaking', slot.btn === targetBtn);
+      slot.btn.classList.remove('is-spoken');
+    }
+    targetBtn.classList.add('is-speaking-target');
+  }
+
   function stopSpeakerClip() {
     if (state.clipPlayTimer) {
       clearInterval(state.clipPlayTimer);
@@ -3189,7 +3205,7 @@
     }
   }
 
-  function playSpeakerClip(clip, onComplete = null) {
+  function playSpeakerClip(clip, onComplete = null, targetBtn = null) {
     stopSpeakerClip();
     if (!clip || !state.videoEl) {
       onComplete?.();
@@ -3207,10 +3223,14 @@
       state.speakingTargetBtn?.classList.remove('is-listening');
     }
 
+    if (targetBtn && targetBtn.isConnected) {
+      lockWordHighlight(targetBtn);
+    }
+
     const seq = ++state.speakingPracticeSeq;
     const video = state.videoEl;
     const rate = Math.max(0.25, video.playbackRate || 1);
-    const maxWallMs = Math.max(900, ((clip.end - clip.start) / rate) * 1000 + 900);
+    const maxWallMs = Math.max(800, ((clip.end - clip.start) / rate) * 1000 + 800);
     const startedAt = Date.now();
 
     video.currentTime = Math.max(0, clip.start);
@@ -3226,9 +3246,15 @@
       if (reachedEnd || timedOut) {
         stopSpeakerClip();
         video.pause();
+        if (typeof clip.wordStart === 'number') {
+          video.currentTime = Math.max(0, clip.wordStart + 0.01);
+        }
+        if (targetBtn && targetBtn.isConnected) {
+          lockWordHighlight(targetBtn);
+        }
         onComplete?.();
       }
-    }, 30);
+    }, 25);
   }
 
   function clearSpeakingTargetHighlight() {
@@ -3270,7 +3296,7 @@
     listenBtn.addEventListener('click', () => {
       if (!practiceClip) return;
       showToast(practiceText ? `🔊 Listening to "${practiceText}"…` : '🔊 Replaying line…');
-      playSpeakerClip(practiceClip);
+      playSpeakerClip(practiceClip, null, practiceBtn);
     });
 
     const retryBtn = document.createElement('button');
@@ -3354,9 +3380,8 @@
     }
 
     if (targetBtn && targetBtn.isConnected) {
-      state.speakingTargetBtn = targetBtn;
       state.speakingTargetText = cleanTarget;
-      targetBtn.classList.add('is-speaking-target');
+      lockWordHighlight(targetBtn);
     } else {
       state.speakingTargetText = cleanTarget;
     }
@@ -3409,7 +3434,7 @@
 
     if (playClipFirst && effectiveClip && state.videoEl) {
       showToast(cleanTarget ? `🔊 Listen to "${cleanTarget}"…` : '🔊 Listen…');
-      playSpeakerClip(effectiveClip, beginListening);
+      playSpeakerClip(effectiveClip, beginListening, targetBtn);
     } else {
       beginListening();
     }
