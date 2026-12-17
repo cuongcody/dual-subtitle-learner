@@ -13,6 +13,7 @@ A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave,
 - **Standard IPA Phonetics & Karaoke Highlight**: Per-word IPA pronunciation (Datamuse CMU 134k+ dictionary) and real-time word-by-word highlight synced to speech.
 - **Click / Shift+Click Word & Phrase Lookup**: Auto-pauses video, looks up meaning in sentence context, and auto-saves to your Vocabulary Book with Cloze Review + SRS + Anki `.tsv` / CSV export.
 - **Full Visual Customization**: Custom source/target/highlight/background colors, opacity (0–100%), draggable overlay, and keyboard shortcuts (`A/S/D/V`).
+- **Loop & Slow Down**: Loop any subtitle line (`R` or 🔁) and slow playback to 0.75× / 0.5× to catch fast speech.
 
 ## Supported Browsers & Installation
 

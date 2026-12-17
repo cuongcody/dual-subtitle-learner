@@ -9,6 +9,7 @@
     parseYouTubeTimedText,
     formatPhonetic
   } = globalThis.DSL_TEXT_UTILS;
+  const { getNextPlaybackRate, getLoopAction } = globalThis.DSL_PRACTICE_UTILS;
 
   const MAX_CACHE_SIZE = 20000;
   const MAX_PERSISTED_VIDEOS = 25;
@@ -32,6 +33,11 @@
     overlayRoot: null,
     sourceLineEl: null,
     targetLineEl: null,
+    practiceControlsEl: null,
+    speedBtnEl: null,
+    loopBtnEl: null,
+    loopCue: null, // cue object locked for looping, or null
+    isSpeedSetByExtension: false,
     popoverEl: null,
     toastEl: null,
     progressEl: null,
@@ -743,6 +749,45 @@
       font-size: 13px;
       padding: 10px 0;
     }
+
+    .dsl-practice-controls {
+      position: absolute;
+      right: 6px;
+      top: -30px;
+      display: flex;
+      gap: 4px;
+      opacity: 0;
+      transition: opacity 0.15s ease;
+    }
+    .dsl-subtitle-box:hover .dsl-practice-controls,
+    .dsl-practice-controls:has(.is-active) {
+      opacity: 1;
+    }
+    @media (hover: none) {
+      .dsl-practice-controls {
+        opacity: 0.85;
+      }
+    }
+    .dsl-ctrl-btn {
+      appearance: none;
+      min-width: 26px;
+      height: 24px;
+      padding: 0 6px;
+      border-radius: 6px;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(12, 14, 20, 0.86);
+      color: #f3f4f6;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .dsl-ctrl-btn:hover {
+      background: rgba(55, 65, 81, 0.95);
+    }
+    .dsl-ctrl-btn.is-active {
+      border-color: #fde047;
+      color: #fde047;
+    }
   `;
 
   function getCurrentVideoId() {
@@ -938,10 +983,31 @@
       }
     });
 
+    const practiceControls = document.createElement('div');
+    practiceControls.className = 'dsl-practice-controls';
+
+    const loopBtn = document.createElement('button');
+    loopBtn.type = 'button';
+    loopBtn.className = 'dsl-ctrl-btn';
+    loopBtn.textContent = '🔁';
+    loopBtn.title = 'Loop this line (R)';
+    loopBtn.setAttribute('aria-label', 'Loop current line');
+    loopBtn.addEventListener('click', () => toggleLoopLine());
+
+    const speedBtn = document.createElement('button');
+    speedBtn.type = 'button';
+    speedBtn.className = 'dsl-ctrl-btn';
+    speedBtn.textContent = '1×';
+    speedBtn.title = 'Playback speed';
+    speedBtn.setAttribute('aria-label', 'Change playback speed');
+    speedBtn.addEventListener('click', () => cyclePlaybackSpeed());
+
+    practiceControls.append(loopBtn, speedBtn);
+
     const toast = document.createElement('div');
     toast.className = 'dsl-toast';
 
-    box.append(dragHandle, sourceLine, targetLine);
+    box.append(dragHandle, practiceControls, sourceLine, targetLine);
     stage.append(toast, box);
 
     const popover = document.createElement('div');
@@ -1059,12 +1125,16 @@
     state.toastEl = toast;
     state.sourceLineEl = sourceLine;
     state.targetLineEl = targetLine;
+    state.practiceControlsEl = practiceControls;
+    state.loopBtnEl = loopBtn;
+    state.speedBtnEl = speedBtn;
     state.popoverEl = popover;
 
     applySubtitleOffset();
     applySubtitleAppearance();
     syncControlsVisibility();
     syncPlayerToggleButton();
+    syncSpeedButton();
     updateTranslationProgressUI();
   }
 
@@ -1962,6 +2032,17 @@
     const cue = idx >= 0 ? state.timelineCues[idx] : null;
     const nextText = cue ? cue.text : '';
 
+    if (state.loopCue) {
+      const loopAction = getLoopAction(currentTime, state.loopCue);
+      if (loopAction === 'stop') {
+        setLoopCue(null);
+        showToast('🔁 Loop off');
+      } else if (loopAction === 'seek' && !state.videoEl.paused) {
+        state.videoEl.currentTime = state.loopCue.start + 0.02;
+        return true;
+      }
+    }
+
     // Shadowing Mode: auto-pause right at the end of each subtitle line
     if (
       state.settings.shadowingAutoPause &&
@@ -2050,6 +2131,7 @@
 
     state.timelineVideoId = currentVid;
     state.timelineCues = cues;
+    setLoopCue(null);
     state.activeTimelineIndex = -1;
     state.prefetchedWindows.clear();
     state.prefetchGeneration++;
@@ -2552,6 +2634,7 @@
 
     state.playerEl = playerEl;
     state.videoEl = playerEl.querySelector('video');
+    state.videoEl?.addEventListener('ratechange', syncSpeedButton);
     mountOverlay(playerEl);
     mountPlayerToggleButton();
 
@@ -2591,6 +2674,7 @@
   }
 
   function disconnectObservers() {
+    state.videoEl?.removeEventListener('ratechange', syncSpeedButton);
     if (state.videoEl?.textTracks) {
       state.videoEl.textTracks.removeEventListener?.('change', handleCaptionMutation);
     }
@@ -2621,7 +2705,56 @@
     if (state.popoverOpen) closeWordPopover();
   });
 
+  function formatPlaybackRate(rate) {
+    return `${Number(Number(rate).toFixed(2))}×`;
+  }
+
+  function syncSpeedButton() {
+    if (!state.speedBtnEl) return;
+    const rate = state.videoEl?.playbackRate ?? 1;
+    state.speedBtnEl.textContent = formatPlaybackRate(rate);
+    state.speedBtnEl.classList.toggle('is-active', Math.abs(rate - 1) >= 0.01);
+  }
+
+  function cyclePlaybackSpeed() {
+    if (!state.videoEl) return;
+    const nextRate = getNextPlaybackRate(state.videoEl.playbackRate);
+    state.videoEl.playbackRate = nextRate;
+    state.isSpeedSetByExtension = true;
+    syncSpeedButton();
+    showToast(`Speed ${formatPlaybackRate(nextRate)}`);
+  }
+
+  function setLoopCue(cue) {
+    state.loopCue = cue || null;
+    state.loopBtnEl?.classList.toggle('is-active', Boolean(state.loopCue));
+  }
+
+  function toggleLoopLine() {
+    if (state.loopCue) {
+      setLoopCue(null);
+      showToast('🔁 Loop off');
+      return;
+    }
+    if (!state.timelineCues.length) {
+      showToast('Loop works once subtitles load — turn on CC');
+      return;
+    }
+    const cue = state.timelineCues[state.activeTimelineIndex];
+    if (!cue) {
+      showToast('No subtitle line to loop here');
+      return;
+    }
+    setLoopCue(cue);
+    state.shadowPausedCueId = -1;
+    showToast('🔁 Looping this line — press R to stop');
+    if (state.videoEl?.paused) {
+      state.videoEl.play().catch(() => {});
+    }
+  }
+
   function jumpToSentence(delta) {
+    if (delta !== 0) setLoopCue(null);
     if (!state.videoEl || !state.timelineCues.length) return;
     const curTime = state.videoEl.currentTime;
     const idx =
@@ -2664,12 +2797,13 @@
       event.preventDefault();
       state.blurRevealed = !state.blurRevealed;
       scheduleRender();
-    } else if (state.timelineCues.length > 0 && (key === 'a' || key === 's' || key === 'd')) {
+    } else if (state.timelineCues.length > 0 && (key === 'a' || key === 's' || key === 'd' || key === 'r')) {
       event.preventDefault();
       event.stopPropagation();
       if (key === 'a') jumpToSentence(-1);
       else if (key === 's') jumpToSentence(0);
       else if (key === 'd') jumpToSentence(1);
+      else toggleLoopLine();
     }
   });
 
@@ -2751,6 +2885,11 @@
   // Handle YouTube SPA navigation between videos
   window.addEventListener('yt-navigate-finish', () => {
     closeWordPopover();
+    setLoopCue(null);
+    if (state.isSpeedSetByExtension && state.videoEl) {
+      state.videoEl.playbackRate = 1;
+    }
+    state.isSpeedSetByExtension = false;
     state.currentSourceText = '';
     state.currentTranslatedText = '';
     state.currentTranslationIsAi = false;
