@@ -61,7 +61,8 @@ const MESSAGE_TYPES = {
   REMOVE_WORD: 'DSL_REMOVE_WORD',
   GET_VOCABULARY: 'DSL_GET_VOCABULARY',
   SETTINGS_UPDATED: 'DSL_SETTINGS_UPDATED',
-  TEST_PROVIDER: 'DSL_TEST_PROVIDER'
+  TEST_PROVIDER: 'DSL_TEST_PROVIDER',
+  EXPLAIN_GRAMMAR: 'DSL_EXPLAIN_GRAMMAR'
 };
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -969,6 +970,100 @@ async function fetchAiWordContext({ word, contextSentence, previousLines = [], v
   return null;
 }
 
+function buildGrammarPrompt({ sentence, targetLang, previousLines = [], videoTitle = '' }) {
+  const targetName = getLangName(targetLang);
+  const previous = Array.isArray(previousLines)
+    ? previousLines.map((line) => String(line || '').trim()).filter(Boolean).slice(-2).join(' | ')
+    : '';
+  const cleanTitle = String(videoTitle || '').trim();
+  const lines = [
+    `You are a friendly language teacher. Explain the grammar of this sentence from a YouTube video to a learner whose native language is ${targetName}.`,
+    cleanTitle ? `Video title: ${cleanTitle}` : '',
+    previous ? `Previous lines (context only): ${previous}` : '',
+    `Sentence: "${sentence}"`,
+    `Return ONLY valid JSON with these exact keys, every value written in ${targetName}:`,
+    `{"structure": "the sentence broken into its parts using its own words, e.g. 'I (subject) + love (verb) + you (object)'", "explanation": "2-3 short sentences on how the sentence works, including tense or mood", "points": ["up to 4 short notes on notable grammar: tenses, phrasal verbs, idioms, articles, word order"]}`
+  ];
+  return lines.filter(Boolean).join('\n');
+}
+
+function normalizeGrammarExplanation(parsed) {
+  if (!parsed || typeof parsed !== 'object') return null;
+  const structure = typeof parsed.structure === 'string' ? parsed.structure.trim() : '';
+  const explanation = typeof parsed.explanation === 'string' ? parsed.explanation.trim() : '';
+  const points = Array.isArray(parsed.points)
+    ? parsed.points
+        .filter((item) => typeof item === 'string' && item.trim())
+        .map((item) => item.trim())
+        .slice(0, 5)
+    : [];
+  if (!structure && !explanation && points.length === 0) return null;
+  return { structure, explanation, points };
+}
+
+async function explainGrammar({ sentence, targetLang, previousLines = [], videoTitle = '' }) {
+  const settings = await getSettings();
+  const cleanSentence = String(sentence || '').trim().slice(0, 600);
+  if (!cleanSentence) {
+    throw new Error('Empty sentence');
+  }
+
+  const effectiveLang = targetLang || settings.targetLang || 'vi';
+  const prompt = buildGrammarPrompt({
+    sentence: cleanSentence,
+    targetLang: effectiveLang,
+    previousLines,
+    videoTitle
+  });
+
+  const provider = settings.translationProvider;
+  let raw = '';
+
+  if (provider === 'gemini' && settings.geminiApiKey?.trim()) {
+    const res = await fetchGeminiGenerate({
+      model: resolveModelId('gemini', settings),
+      apiKey: settings.geminiApiKey.trim(),
+      prompt,
+      maxOutputTokens: 700
+    });
+    if (!res.ok) {
+      throw new Error(`Gemini HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    raw = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
+  } else if (provider === 'claude' && settings.claudeApiKey?.trim()) {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': settings.claudeApiKey.trim(),
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model: resolveModelId('claude', settings),
+        max_tokens: 700,
+        messages: [{ role: 'user', content: prompt }]
+      })
+    });
+    if (!res.ok) {
+      throw new Error(`Claude HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    raw = Array.isArray(data?.content)
+      ? data.content.filter((b) => b.type === 'text').map((b) => b.text).join('')
+      : '';
+  } else {
+    throw new Error('Grammar explanations need your own Gemini or Claude API key.');
+  }
+
+  const result = normalizeGrammarExplanation(extractJsonObject(raw));
+  if (!result) {
+    throw new Error('AI returned an unreadable explanation.');
+  }
+  return { ...result, provider };
+}
+
 /**
  * Fetch word translation + part-of-speech meanings from Google Translate.
  */
@@ -1434,6 +1529,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
             throw new Error('Not allowed');
           }
           const result = await testProvider(message.payload || {});
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.EXPLAIN_GRAMMAR: {
+          const result = await explainGrammar(message.payload || {});
           sendResponse({ ok: true, data: result });
           break;
         }

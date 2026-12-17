@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -226,5 +227,63 @@ assert.equal(silent.heard, '');
 assert.deepEqual(silent.words.map((w) => w.matched), [false, false]);
 
 assert.deepEqual(practiceUtils.scorePronunciation('', 'hello'), { score: 0, words: [], heard: 'hello' });
+
+// 12. Service worker: explainGrammar (own-key AI grammar breakdown)
+function loadServiceWorker({ settings, fetchImpl }) {
+  const store = { dsl_settings: settings };
+  const context = {
+    console: { warn() {}, error() {}, log() {} },
+    URL,
+    fetch: fetchImpl,
+    chrome: {
+      runtime: {
+        onInstalled: { addListener() {} },
+        onMessage: { addListener() {} },
+        getURL: (p) => `chrome-extension://test/${p}`
+      },
+      storage: {
+        local: { get: async (key) => ({ [key]: store[key] }), set: async () => {} },
+        session: { get: async () => ({}), set: async () => {} }
+      }
+    }
+  };
+  vm.createContext(context);
+  const swSource = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
+  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar };`, context);
+  return context.__sw;
+}
+
+const grammarRequests = [];
+const geminiReply = (text) => async (url, init) => {
+  grammarRequests.push({ url: String(url), init });
+  return { ok: true, status: 200, json: async () => ({ candidates: [{ content: { parts: [{ text }] } }] }) };
+};
+const geminiSettings = { translationProvider: 'gemini', geminiApiKey: 'GKEY', targetLang: 'vi' };
+
+const fence = '`'.repeat(3); // AI replies often wrap JSON in a markdown code fence
+const swGrammar = loadServiceWorker({
+  settings: geminiSettings,
+  fetchImpl: geminiReply(`${fence}json\n{"structure":"S + V + O","explanation":"Câu đơn.","points":["a","b",3,"c","d","e","f"]}\n${fence}`)
+});
+const grammar = await swGrammar.explainGrammar({ sentence: 'I love you', targetLang: 'vi' });
+assert.equal(grammar.structure, 'S + V + O');
+assert.equal(grammar.explanation, 'Câu đơn.');
+assert.deepEqual([...grammar.points], ['a', 'b', 'c', 'd', 'e'], 'non-strings dropped, max 5 points');
+assert.equal(grammar.provider, 'gemini');
+assert.ok(!grammarRequests[0].url.includes('key='), 'Gemini key must not be in the URL');
+assert.equal(grammarRequests[0].init.headers['x-goog-api-key'], 'GKEY');
+assert.match(JSON.parse(grammarRequests[0].init.body).contents[0].parts[0].text, /Vietnamese/);
+
+await assert.rejects(
+  loadServiceWorker({ settings: geminiSettings, fetchImpl: geminiReply('Sorry, I cannot help.') })
+    .explainGrammar({ sentence: 'I love you', targetLang: 'vi' }),
+  /unreadable/
+);
+await assert.rejects(
+  loadServiceWorker({ settings: { translationProvider: 'vps_claude', claudeApiKey: 'CKEY' }, fetchImpl: geminiReply('{}') })
+    .explainGrammar({ sentence: 'I love you', targetLang: 'vi' }),
+  /own Gemini or Claude/
+);
+await assert.rejects(swGrammar.explainGrammar({ sentence: '   ', targetLang: 'vi' }), /Empty sentence/);
 
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');
