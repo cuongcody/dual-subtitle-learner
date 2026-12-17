@@ -61,6 +61,8 @@
     speechRecognition: null,
     speakingTargetText: '',
     speakingTargetBtn: null,
+    speakingPracticeSeq: 0,
+    clipPlayTimer: null,
     wordClickTimer: null,
     scorePanelEl: null,
     scoreLineText: '',
@@ -1687,9 +1689,16 @@
 
             // Delay briefly so a double-click opens dictionary lookup without triggering mic
             clearTimeout(state.wordClickTimer);
+            const wordSlot = computedTimes[currentIdx] || null;
+            const wordClip = wordSlot
+              ? {
+                  start: Math.max(0, wordSlot.start - 0.15),
+                  end: Math.max(wordSlot.end + 0.18, wordSlot.start + 0.55)
+                }
+              : null;
             state.wordClickTimer = setTimeout(() => {
               state.wordClickTimer = null;
-              startSpeakingPractice(token.text, btn);
+              startSpeakingPractice(token.text, btn, wordClip, true);
             }, 240);
           });
           btn.addEventListener('dblclick', (event) => {
@@ -1697,6 +1706,8 @@
             event.preventDefault();
             clearTimeout(state.wordClickTimer);
             state.wordClickTimer = null;
+            stopSpeakerClip();
+            state.speakingPracticeSeq++;
             if (state.speechRecognition) {
               const rec = state.speechRecognition;
               rec.onerror = null;
@@ -3171,6 +3182,55 @@
     state.loopBtnEl?.classList.toggle('is-active', Boolean(state.loopCue));
   }
 
+  function stopSpeakerClip() {
+    if (state.clipPlayTimer) {
+      clearInterval(state.clipPlayTimer);
+      state.clipPlayTimer = null;
+    }
+  }
+
+  function playSpeakerClip(clip, onComplete = null) {
+    stopSpeakerClip();
+    if (!clip || !state.videoEl) {
+      onComplete?.();
+      return;
+    }
+    // Pause any active mic so it does not capture the video speaker
+    if (state.speechRecognition) {
+      const rec = state.speechRecognition;
+      rec.onerror = null;
+      rec.onresult = null;
+      rec.onend = null;
+      rec.abort();
+      state.speechRecognition = null;
+      state.micBtnEl?.classList.remove('is-listening');
+      state.speakingTargetBtn?.classList.remove('is-listening');
+    }
+
+    const seq = ++state.speakingPracticeSeq;
+    const video = state.videoEl;
+    const rate = Math.max(0.25, video.playbackRate || 1);
+    const maxWallMs = Math.max(900, ((clip.end - clip.start) / rate) * 1000 + 900);
+    const startedAt = Date.now();
+
+    video.currentTime = Math.max(0, clip.start);
+    video.play().catch(() => {});
+
+    state.clipPlayTimer = setInterval(() => {
+      if (seq !== state.speakingPracticeSeq || !state.videoEl) {
+        stopSpeakerClip();
+        return;
+      }
+      const reachedEnd = video.currentTime >= clip.end;
+      const timedOut = Date.now() - startedAt >= maxWallMs;
+      if (reachedEnd || timedOut) {
+        stopSpeakerClip();
+        video.pause();
+        onComplete?.();
+      }
+    }, 30);
+  }
+
   function clearSpeakingTargetHighlight() {
     if (state.speakingTargetBtn) {
       state.speakingTargetBtn.classList.remove('is-speaking-target', 'is-listening');
@@ -3184,12 +3244,12 @@
       state.scorePanelEl.hidden = true;
     }
     state.scoreLineText = '';
-    if (!state.speechRecognition) {
+    if (!state.speechRecognition && !state.clipPlayTimer) {
       clearSpeakingTargetHighlight();
     }
   }
 
-  function renderScorePanel(lineText, result, practiceText = '', practiceBtn = null) {
+  function renderScorePanel(lineText, result, practiceText = '', practiceBtn = null, practiceClip = null) {
     if (!state.scorePanelEl) return;
     state.scoreLineText = lineText;
 
@@ -3201,11 +3261,23 @@
     badge.className = `dsl-score-badge ${tier}`;
     badge.textContent = `🎤 ${result.score}%`;
 
+    const listenBtn = document.createElement('button');
+    listenBtn.type = 'button';
+    listenBtn.className = 'dsl-ctrl-btn';
+    listenBtn.textContent = '🔊 Listen';
+    listenBtn.title = 'Replay how the speaker pronounced this';
+    listenBtn.hidden = !practiceClip;
+    listenBtn.addEventListener('click', () => {
+      if (!practiceClip) return;
+      showToast(practiceText ? `🔊 Listening to "${practiceText}"…` : '🔊 Replaying line…');
+      playSpeakerClip(practiceClip);
+    });
+
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'dsl-ctrl-btn';
     retryBtn.textContent = '↻ Try again';
-    retryBtn.addEventListener('click', () => startSpeakingPractice(practiceText, practiceBtn));
+    retryBtn.addEventListener('click', () => startSpeakingPractice(practiceText, practiceBtn, practiceClip, false));
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -3214,7 +3286,7 @@
     closeBtn.setAttribute('aria-label', 'Close score');
     closeBtn.addEventListener('click', () => hideScorePanel());
 
-    head.append(badge, retryBtn, closeBtn);
+    head.append(badge, listenBtn, retryBtn, closeBtn);
 
     const wordsRow = document.createElement('div');
     result.words.forEach((item, index) => {
@@ -3235,13 +3307,15 @@
     scheduleRender();
   }
 
-  function startSpeakingPractice(targetText = '', targetBtn = null) {
+  function startSpeakingPractice(targetText = '', targetBtn = null, clip = null, playClipFirst = false) {
     if (!SpeechRecognitionCtor) return;
     const cleanTarget = String(targetText || '').trim();
     const isSameTarget =
       Boolean(state.speechRecognition) &&
       state.speakingTargetText === cleanTarget &&
       state.speakingTargetBtn === targetBtn;
+
+    stopSpeakerClip();
 
     if (state.speechRecognition) {
       const prevRec = state.speechRecognition;
@@ -3266,56 +3340,78 @@
       showToast('No subtitle line to practise');
       return;
     }
-    if (state.videoEl && !state.videoEl.paused) {
-      state.videoEl.pause();
+
+    // Default to full-line clip when practicing the whole line via 🎤 button
+    let effectiveClip = clip;
+    if (!effectiveClip && !cleanTarget && state.activeTimelineIndex >= 0) {
+      const activeCue = state.timelineCues[state.activeTimelineIndex];
+      if (activeCue) {
+        effectiveClip = {
+          start: Math.max(0, activeCue.start - 0.05),
+          end: activeCue.end + 0.15
+        };
+      }
     }
 
     if (targetBtn && targetBtn.isConnected) {
       state.speakingTargetBtn = targetBtn;
       state.speakingTargetText = cleanTarget;
-      targetBtn.classList.add('is-speaking-target', 'is-listening');
+      targetBtn.classList.add('is-speaking-target');
     } else {
       state.speakingTargetText = cleanTarget;
     }
 
-    const recognition = new SpeechRecognitionCtor();
-    recognition.lang = SPEECH_LANGS[state.settings.sourceLang] || 'en-US';
-    recognition.continuous = false;
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 3;
-
-    recognition.onresult = (event) => {
-      const transcripts = Array.from(event.results?.[0] || [], (alt) => alt.transcript);
-      let best = scorePronunciation(expectedText, '');
-      for (const transcript of transcripts) {
-        const candidate = scorePronunciation(expectedText, transcript);
-        if (candidate.score >= best.score) best = candidate;
+    const beginListening = () => {
+      if (state.videoEl && !state.videoEl.paused) {
+        state.videoEl.pause();
       }
-      renderScorePanel(lineText, best, cleanTarget, targetBtn);
-    };
+      const recognition = new SpeechRecognitionCtor();
+      recognition.lang = SPEECH_LANGS[state.settings.sourceLang] || 'en-US';
+      recognition.continuous = false;
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 3;
 
-    recognition.onerror = (event) => {
-      showToast(SPEECH_ERROR_MESSAGES[event.error] || '🎤 Speech recognition failed');
-    };
+      recognition.onresult = (event) => {
+        const transcripts = Array.from(event.results?.[0] || [], (alt) => alt.transcript);
+        let best = scorePronunciation(expectedText, '');
+        for (const transcript of transcripts) {
+          const candidate = scorePronunciation(expectedText, transcript);
+          if (candidate.score >= best.score) best = candidate;
+        }
+        renderScorePanel(lineText, best, cleanTarget, targetBtn, effectiveClip);
+      };
 
-    recognition.onend = () => {
-      if (state.speechRecognition === recognition) {
+      recognition.onerror = (event) => {
+        showToast(SPEECH_ERROR_MESSAGES[event.error] || '🎤 Speech recognition failed');
+      };
+
+      recognition.onend = () => {
+        if (state.speechRecognition === recognition) {
+          state.speechRecognition = null;
+        }
+        state.micBtnEl?.classList.remove('is-listening');
+        state.speakingTargetBtn?.classList.remove('is-listening');
+      };
+
+      state.speechRecognition = recognition;
+      state.micBtnEl?.classList.add('is-listening');
+      state.speakingTargetBtn?.classList.add('is-listening');
+      showToast(cleanTarget ? `🎤 Your turn — say "${cleanTarget}"` : '🎤 Listening… say the line');
+      try {
+        recognition.start();
+      } catch {
         state.speechRecognition = null;
+        state.micBtnEl?.classList.remove('is-listening');
+        clearSpeakingTargetHighlight();
+        showToast('🎤 Speech recognition failed');
       }
-      state.micBtnEl?.classList.remove('is-listening');
-      state.speakingTargetBtn?.classList.remove('is-listening');
     };
 
-    state.speechRecognition = recognition;
-    state.micBtnEl?.classList.add('is-listening');
-    showToast(cleanTarget ? `🎤 Listening… say "${cleanTarget}"` : '🎤 Listening… say the line');
-    try {
-      recognition.start();
-    } catch {
-      state.speechRecognition = null;
-      state.micBtnEl?.classList.remove('is-listening');
-      clearSpeakingTargetHighlight();
-      showToast('🎤 Speech recognition failed');
+    if (playClipFirst && effectiveClip && state.videoEl) {
+      showToast(cleanTarget ? `🔊 Listen to "${cleanTarget}"…` : '🔊 Listen…');
+      playSpeakerClip(effectiveClip, beginListening);
+    } else {
+      beginListening();
     }
   }
 
@@ -3476,6 +3572,8 @@
     closeWordPopover();
     clearTimeout(state.wordClickTimer);
     state.wordClickTimer = null;
+    stopSpeakerClip();
+    state.speakingPracticeSeq++;
     if (state.speechRecognition) {
       // Silent stop: the 'aborted' error toast would otherwise appear on the new video
       state.speechRecognition.onerror = null;
