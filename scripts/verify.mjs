@@ -286,4 +286,32 @@ await assert.rejects(
 );
 await assert.rejects(swGrammar.explainGrammar({ sentence: '   ', targetLang: 'vi' }), /Empty sentence/);
 
+// 13. Unit test buildWordClip (Listen plays only the target word)
+const assertNear = (actual, expected, label) =>
+  assert.ok(Math.abs(actual - expected) < 1e-9, `${label}: expected ${expected}, got ${actual}`);
+const clipCue = { start: 1, end: 4 };
+
+const exactClip = practiceUtils.buildWordClip({ start: 2, end: 2.3, isExact: true }, clipCue);
+assertNear(exactClip.start, 2, 'clip starts at the word, not before it');
+assertNear(exactClip.end, 2.3, 'clip ends where the next word starts');
+assertNear(exactClip.playFrom, 1.85, 'muted pre-roll starts 150ms early');
+assertNear(exactClip.parkAt, 2, 'video parks on the word afterwards');
+assert.equal(exactClip.isApproximate, false);
+
+const shortWordClip = practiceUtils.buildWordClip({ start: 2, end: 2.15, isExact: true }, clipCue);
+assertNear(shortWordClip.end, 2.15, 'short words are not padded into the next word');
+
+const lastWordClip = practiceUtils.buildWordClip({ start: 3.6, end: 4, isExact: true }, clipCue);
+assertNear(lastWordClip.end, 3.95, 'last word stops before the line ends');
+
+const degenerateClip = practiceUtils.buildWordClip({ start: 2, end: 2.01, isExact: true }, clipCue);
+assertNear(degenerateClip.end, 2.12, 'zero-length slot still gets a minimal audible clip');
+
+const firstWordClip = practiceUtils.buildWordClip({ start: 0.05, end: 0.4 }, { start: 0, end: 2 });
+assertNear(firstWordClip.playFrom, 0, 'pre-roll never goes below 0');
+assert.equal(firstWordClip.isApproximate, true, 'interpolated slots are approximate');
+
+assert.equal(practiceUtils.buildWordClip(null, clipCue), null);
+assert.equal(practiceUtils.buildWordClip({ start: 2, end: 2.3 }, null), null);
+
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');

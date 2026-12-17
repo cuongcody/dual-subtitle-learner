@@ -9,7 +9,12 @@
     parseYouTubeTimedText,
     formatPhonetic
   } = globalThis.DSL_TEXT_UTILS;
-  const { getNextPlaybackRate, getLoopAction, scorePronunciation } = globalThis.DSL_PRACTICE_UTILS;
+  const { getNextPlaybackRate, getLoopAction, buildWordClip, scorePronunciation } = globalThis.DSL_PRACTICE_UTILS;
+
+  const CLIP_EDGE_LATENCY_SEC = 0.02;
+  const CLIP_SEEK_FALLBACK_MS = 300;
+  const CLIP_UNMUTE_RESTORE_MS = 150;
+  const CLIP_TIMEOUT_SLACK_MS = 800;
 
   const SpeechRecognitionCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
   const SPEECH_LANGS = {
@@ -61,8 +66,11 @@
     speechRecognition: null,
     speakingTargetText: '',
     speakingTargetBtn: null,
+    speakingTargetWordIdx: -1,
+    speakingTargetLineText: '',
     speakingPracticeSeq: 0,
-    clipPlayTimer: null,
+    cancelActiveClip: null, // stops the Listen clip in progress
+    isClipPlaying: false,
     wordClickTimer: null,
     scorePanelEl: null,
     scoreLineText: '',
@@ -1689,19 +1697,10 @@
 
             // Delay briefly so a double-click opens dictionary lookup without triggering mic
             clearTimeout(state.wordClickTimer);
-            const wordSlot = computedTimes[currentIdx] || null;
-            const cueFloor = activeCue ? activeCue.start : 0;
-            const cueCeil = activeCue ? Math.max(activeCue.start + 0.25, activeCue.end - 0.04) : Infinity;
-            const wordClip = wordSlot
-              ? {
-                  start: Math.max(cueFloor, wordSlot.start - 0.12),
-                  end: Math.min(cueCeil, Math.max(wordSlot.end + 0.06, wordSlot.start + 0.42)),
-                  wordStart: wordSlot.start
-                }
-              : null;
+            const wordClip = buildWordClip(computedTimes[currentIdx] || null, activeCue);
             state.wordClickTimer = setTimeout(() => {
               state.wordClickTimer = null;
-              startSpeakingPractice(token.text, btn, wordClip, true);
+              startSpeakingPractice(token.text, currentIdx, wordClip, true);
             }, 240);
           });
           btn.addEventListener('dblclick', (event) => {
@@ -1734,6 +1733,15 @@
         }
       }
       state.sourceLineEl.replaceChildren(fragment);
+
+      // Rebuilt buttons (e.g. after saving a word) must keep the practised word highlighted
+      if (state.speakingTargetWordIdx >= 0) {
+        if (state.speakingTargetLineText === state.currentSourceText) {
+          lockWordHighlight(state.speakingTargetWordIdx);
+        } else {
+          clearSpeakingTargetHighlight();
+        }
+      }
 
       if (state.settings.showPhonetics && missingIpaWords.length > 0) {
         requestPhoneticsForWords(missingIpaWords);
@@ -1816,7 +1824,8 @@
       if (hasDistinctOffsets) {
         return cue.wordTimings.map((w, i) => ({
           start: w.start,
-          end: i < totalWords - 1 ? Math.max(w.start + 0.05, cue.wordTimings[i + 1].start) : cue.end
+          end: i < totalWords - 1 ? Math.max(w.start + 0.05, cue.wordTimings[i + 1].start) : cue.end,
+          isExact: true
         }));
       }
     }
@@ -2368,6 +2377,8 @@
   function syncFromTimeline() {
     if (!state.timelineCues.length || !state.videoEl) return false;
     if (state.timelineVideoId !== getCurrentVideoId()) return false;
+    // Freeze the displayed line while a Listen clip plays (its muted pre-roll may start in the previous line)
+    if (state.isClipPlaying) return true;
 
     // Respect user turning YouTube CC off
     if (!isNativeCcActive()) {
@@ -3187,8 +3198,18 @@
     state.loopBtnEl?.classList.toggle('is-active', Boolean(state.loopCue));
   }
 
-  function lockWordHighlight(targetBtn) {
-    if (!targetBtn || !targetBtn.isConnected) return;
+  function getWordButton(wordIdx) {
+    if (!state.sourceLineEl || wordIdx < 0) return null;
+    return state.sourceLineEl.querySelectorAll('.dsl-word')[wordIdx] || null;
+  }
+
+  // Locks by word index (not element) so the highlight survives word-button rebuilds
+  function lockWordHighlight(wordIdx) {
+    const targetBtn = getWordButton(wordIdx);
+    if (!targetBtn) return;
+    const isListening = Boolean(state.speakingTargetBtn?.classList.contains('is-listening'));
+    state.speakingTargetWordIdx = wordIdx;
+    state.speakingTargetLineText = state.currentSourceText;
     state.speakingTargetBtn = targetBtn;
     state.lastActiveWordIdx = -1;
     for (const slot of state.renderedWordSlots) {
@@ -3196,19 +3217,14 @@
       slot.btn.classList.remove('is-spoken');
     }
     targetBtn.classList.add('is-speaking-target');
+    targetBtn.classList.toggle('is-listening', isListening);
   }
 
-  function stopSpeakerClip() {
-    if (typeof state.clipPlayTimer === 'function') {
-      state.clipPlayTimer();
-      state.clipPlayTimer = null;
-    } else if (state.clipPlayTimer) {
-      clearInterval(state.clipPlayTimer);
-      state.clipPlayTimer = null;
-    }
+  function stopSpeakerClip({ shouldPause = true } = {}) {
+    state.cancelActiveClip?.(shouldPause);
   }
 
-  function playSpeakerClip(clip, onComplete = null, targetBtn = null) {
+  function playSpeakerClip(clip, onComplete = null, targetWordIdx = -1) {
     stopSpeakerClip();
     if (!clip || !state.videoEl) {
       onComplete?.();
@@ -3226,83 +3242,94 @@
       state.speakingTargetBtn?.classList.remove('is-listening');
     }
 
-    if (targetBtn && targetBtn.isConnected) {
-      lockWordHighlight(targetBtn);
+    if (targetWordIdx >= 0) {
+      lockWordHighlight(targetWordIdx);
     }
 
     const seq = ++state.speakingPracticeSeq;
     const video = state.videoEl;
-    const targetStart = Math.max(0, clip.start);
+    const wasMuted = video.muted;
     const rate = Math.max(0.25, video.playbackRate || 1);
-    const clipDurMs = Math.max(250, ((clip.end - targetStart) / rate) * 1000);
+    const maxWallMs = ((clip.end - clip.playFrom) / rate) * 1000 + CLIP_TIMEOUT_SLACK_MS;
+    let frameId = 0;
+    let seekFallbackId = 0;
+    let deadlineId = 0;
+    let hasStarted = false;
+    let hasReachedWord = false;
 
-    let pollId = null;
-    let seekFallbackId = null;
-    let startedPlayback = false;
-
-    const cleanup = () => {
+    const release = () => {
+      cancelAnimationFrame(frameId);
+      clearTimeout(seekFallbackId);
+      clearTimeout(deadlineId);
       video.removeEventListener('seeked', onSeeked);
-      if (seekFallbackId) {
-        clearTimeout(seekFallbackId);
-        seekFallbackId = null;
-      }
-      if (pollId) {
-        clearInterval(pollId);
-        pollId = null;
-      }
-      if (state.clipPlayTimer === cleanup) {
-        state.clipPlayTimer = null;
+      state.isClipPlaying = false;
+      if (state.cancelActiveClip === cancel) {
+        state.cancelActiveClip = null;
       }
     };
-    state.clipPlayTimer = cleanup;
 
-    const startPlaybackAfterSeek = () => {
-      if (startedPlayback || seq !== state.speakingPracticeSeq || !state.videoEl) return;
-      startedPlayback = true;
-      video.removeEventListener('seeked', onSeeked);
-      if (seekFallbackId) {
-        clearTimeout(seekFallbackId);
-        seekFallbackId = null;
+    const cancel = (shouldPause = true) => {
+      release();
+      if (shouldPause) {
+        video.pause();
       }
+      video.muted = wasMuted;
+    };
 
-      const playStartedAt = Date.now();
-      const maxWallMs = clipDurMs + 700;
+    const complete = () => {
+      release();
+      // Mute before pausing: muting is instant, pause() lets a few ms of the next word through
+      video.muted = true;
+      video.pause();
+      // Rest on the word so the line, karaoke and the next Listen all stay on it
+      video.currentTime = clip.parkAt;
+      setTimeout(() => {
+        video.muted = wasMuted;
+      }, CLIP_UNMUTE_RESTORE_MS);
+      if (targetWordIdx >= 0) {
+        lockWordHighlight(targetWordIdx);
+      }
+      onComplete?.();
+    };
+
+    const watchFrame = () => {
+      if (seq !== state.speakingPracticeSeq) {
+        cancel();
+        return;
+      }
+      const now = video.currentTime;
+      if (!hasReachedWord && now >= clip.start - CLIP_EDGE_LATENCY_SEC) {
+        hasReachedWord = true;
+        video.muted = wasMuted;
+      }
+      if (now >= clip.end - CLIP_EDGE_LATENCY_SEC) {
+        complete();
+        return;
+      }
+      frameId = requestAnimationFrame(watchFrame);
+    };
+
+    const startPlayback = () => {
+      if (hasStarted || seq !== state.speakingPracticeSeq) return;
+      hasStarted = true;
+      clearTimeout(seekFallbackId);
+      video.removeEventListener('seeked', onSeeked);
       video.play().catch(() => {});
-
-      pollId = setInterval(() => {
-        if (seq !== state.speakingPracticeSeq || !state.videoEl) {
-          cleanup();
-          return;
-        }
-        if (video.seeking) return;
-        const elapsed = Date.now() - playStartedAt;
-        // Wait at least 80ms after play() before checking end so MSE currentTime settles
-        const reachedEnd = elapsed >= 80 && video.currentTime >= clip.end;
-        const timedOut = elapsed >= maxWallMs;
-        if (reachedEnd || timedOut) {
-          cleanup();
-          video.pause();
-          if (targetBtn && targetBtn.isConnected) {
-            lockWordHighlight(targetBtn);
-          }
-          onComplete?.();
-        }
-      }, 25);
+      frameId = requestAnimationFrame(watchFrame);
+      // Backstop: animation frames stop in background tabs, timers keep running (throttled)
+      deadlineId = setTimeout(complete, maxWallMs);
     };
 
-    const onSeeked = () => startPlaybackAfterSeek();
+    const onSeeked = () => startPlayback();
 
-    // Pause first, seek to clip.start, and ONLY play + watch clip.end once seeking completes
+    state.cancelActiveClip = cancel;
+    state.isClipPlaying = true;
+    // Muted pre-roll lets the decoder warm up without the previous word being heard
+    video.muted = true;
     video.pause();
-    const needsSeek = Math.abs(video.currentTime - targetStart) > 0.04;
-    if (needsSeek) {
-      video.addEventListener('seeked', onSeeked, { once: true });
-      video.currentTime = targetStart;
-      // Fallback in case browser skips firing 'seeked'
-      seekFallbackId = setTimeout(startPlaybackAfterSeek, 300);
-    } else {
-      startPlaybackAfterSeek();
-    }
+    video.addEventListener('seeked', onSeeked, { once: true });
+    video.currentTime = clip.playFrom;
+    seekFallbackId = setTimeout(startPlayback, CLIP_SEEK_FALLBACK_MS);
   }
 
   function clearSpeakingTargetHighlight() {
@@ -3310,6 +3337,8 @@
       state.speakingTargetBtn.classList.remove('is-speaking-target', 'is-listening');
       state.speakingTargetBtn = null;
     }
+    state.speakingTargetWordIdx = -1;
+    state.speakingTargetLineText = '';
     state.speakingTargetText = '';
   }
 
@@ -3318,12 +3347,12 @@
       state.scorePanelEl.hidden = true;
     }
     state.scoreLineText = '';
-    if (!state.speechRecognition && !state.clipPlayTimer) {
+    if (!state.speechRecognition && !state.cancelActiveClip) {
       clearSpeakingTargetHighlight();
     }
   }
 
-  function renderScorePanel(lineText, result, practiceText = '', practiceBtn = null, practiceClip = null) {
+  function renderScorePanel(lineText, result, practiceText = '', practiceWordIdx = -1, practiceClip = null) {
     if (!state.scorePanelEl) return;
     state.scoreLineText = lineText;
 
@@ -3338,20 +3367,22 @@
     const listenBtn = document.createElement('button');
     listenBtn.type = 'button';
     listenBtn.className = 'dsl-ctrl-btn';
-    listenBtn.textContent = '🔊 Listen';
-    listenBtn.title = 'Replay how the speaker pronounced this';
+    listenBtn.textContent = practiceClip?.isApproximate ? '🔊 Listen ≈' : '🔊 Listen';
+    listenBtn.title = practiceClip?.isApproximate
+      ? "Replay the speaker — approximate: this video's captions have no per-word timing"
+      : 'Replay how the speaker pronounced this';
     listenBtn.hidden = !practiceClip;
     listenBtn.addEventListener('click', () => {
       if (!practiceClip) return;
       showToast(practiceText ? `🔊 Listening to "${practiceText}"…` : '🔊 Replaying line…');
-      playSpeakerClip(practiceClip, null, practiceBtn);
+      playSpeakerClip(practiceClip, null, practiceWordIdx);
     });
 
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'dsl-ctrl-btn';
     retryBtn.textContent = '↻ Try again';
-    retryBtn.addEventListener('click', () => startSpeakingPractice(practiceText, practiceBtn, practiceClip, false));
+    retryBtn.addEventListener('click', () => startSpeakingPractice(practiceText, practiceWordIdx, practiceClip, false));
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
@@ -3381,13 +3412,13 @@
     scheduleRender();
   }
 
-  function startSpeakingPractice(targetText = '', targetBtn = null, clip = null, playClipFirst = false) {
+  function startSpeakingPractice(targetText = '', targetWordIdx = -1, clip = null, playClipFirst = false) {
     if (!SpeechRecognitionCtor) return;
     const cleanTarget = String(targetText || '').trim();
     const isSameTarget =
       Boolean(state.speechRecognition) &&
       state.speakingTargetText === cleanTarget &&
-      state.speakingTargetBtn === targetBtn;
+      state.speakingTargetWordIdx === targetWordIdx;
 
     stopSpeakerClip();
 
@@ -3421,17 +3452,18 @@
       const activeCue = state.timelineCues[state.activeTimelineIndex];
       if (activeCue) {
         effectiveClip = {
-          start: Math.max(0, activeCue.start - 0.05),
-          end: activeCue.end + 0.15
+          playFrom: Math.max(0, activeCue.start - 0.15),
+          start: activeCue.start,
+          end: activeCue.end,
+          parkAt: activeCue.start,
+          isApproximate: false
         };
       }
     }
 
-    if (targetBtn && targetBtn.isConnected) {
-      state.speakingTargetText = cleanTarget;
-      lockWordHighlight(targetBtn);
-    } else {
-      state.speakingTargetText = cleanTarget;
+    state.speakingTargetText = cleanTarget;
+    if (targetWordIdx >= 0) {
+      lockWordHighlight(targetWordIdx);
     }
 
     const beginListening = () => {
@@ -3451,7 +3483,7 @@
           const candidate = scorePronunciation(expectedText, transcript);
           if (candidate.score >= best.score) best = candidate;
         }
-        renderScorePanel(lineText, best, cleanTarget, targetBtn, effectiveClip);
+        renderScorePanel(lineText, best, cleanTarget, targetWordIdx, effectiveClip);
       };
 
       recognition.onerror = (event) => {
@@ -3481,8 +3513,9 @@
     };
 
     if (playClipFirst && effectiveClip && state.videoEl) {
-      showToast(cleanTarget ? `🔊 Listen to "${cleanTarget}"…` : '🔊 Listen…');
-      playSpeakerClip(effectiveClip, beginListening, targetBtn);
+      const approxNote = effectiveClip.isApproximate ? ' (≈ timing)' : '';
+      showToast(cleanTarget ? `🔊 Listen to "${cleanTarget}"${approxNote}…` : '🔊 Listen…');
+      playSpeakerClip(effectiveClip, beginListening, targetWordIdx);
     } else {
       beginListening();
     }
@@ -3645,7 +3678,8 @@
     closeWordPopover();
     clearTimeout(state.wordClickTimer);
     state.wordClickTimer = null;
-    stopSpeakerClip();
+    // The <video> element is reused for the next video: never leave it paused or muted
+    stopSpeakerClip({ shouldPause: false });
     state.speakingPracticeSeq++;
     if (state.speechRecognition) {
       // Silent stop: the 'aborted' error toast would otherwise appear on the new video

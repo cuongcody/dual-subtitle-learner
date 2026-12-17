@@ -25,6 +25,32 @@
     return 'none';
   }
 
+  const CLIP_PRE_ROLL_SEC = 0.15;
+  const CLIP_LINE_END_GUARD_SEC = 0.05;
+  const CLIP_MIN_AUDIBLE_SEC = 0.05;
+  const CLIP_DEGENERATE_LENGTH_SEC = 0.12;
+
+  /**
+   * Playback window for one word: exactly [word start, next word start], plus a muted pre-roll
+   * (playFrom) so the decoder warms up without the previous word being heard.
+   */
+  function buildWordClip(slot, cue) {
+    if (!slot || !cue) return null;
+    const start = Math.max(cue.start, slot.start);
+    const lineEnd = cue.end - CLIP_LINE_END_GUARD_SEC;
+    let end = Math.min(lineEnd, slot.end);
+    if (end - start < CLIP_MIN_AUDIBLE_SEC) {
+      end = Math.min(lineEnd, start + CLIP_DEGENERATE_LENGTH_SEC);
+    }
+    return {
+      playFrom: Math.max(0, start - CLIP_PRE_ROLL_SEC),
+      start,
+      end,
+      parkAt: start,
+      isApproximate: !slot.isExact
+    };
+  }
+
   const CJK_CHAR = /([\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}])/gu;
 
   function toWordTokens(text) {
@@ -77,7 +103,7 @@
     };
   }
 
-  const api = { PLAYBACK_RATES, getNextPlaybackRate, getLoopAction, scorePronunciation };
+  const api = { PLAYBACK_RATES, getNextPlaybackRate, getLoopAction, buildWordClip, scorePronunciation };
 
   if (typeof globalThis !== 'undefined') {
     globalThis.DSL_PRACTICE_UTILS = api;
