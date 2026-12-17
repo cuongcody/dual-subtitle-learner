@@ -2407,8 +2407,10 @@
   }
 
   function positionPopover(anchorEl) {
-    if (!state.popoverEl || !anchorEl) return;
-    const rect = anchorEl.getBoundingClientRect();
+    // Saving a word rebuilds the subtitle word buttons, detaching the original anchor (its rect would be 0,0)
+    const target = anchorEl?.isConnected ? anchorEl : state.sourceLineEl;
+    if (!state.popoverEl || !target) return;
+    const rect = target.getBoundingClientRect();
     const popWidth = Math.min(360, window.innerWidth - 24);
     const popHeight = state.popoverEl.offsetHeight || 240;
 
@@ -2595,14 +2597,18 @@
         videoTitle: getCurrentVideoTitle()
       });
 
-      if (seq !== state.lookupSeq || !state.popoverOpen) return;
-
+      // Cache before the staleness check: the API call is already paid for even if the popover moved on
       if (res?.ok && res.data) {
         if (state.grammarCache.size >= 50) {
           const oldestKey = state.grammarCache.keys().next().value;
           state.grammarCache.delete(oldestKey);
         }
         state.grammarCache.set(cacheKey, res.data);
+      }
+
+      if (seq !== state.lookupSeq || !state.popoverOpen) return;
+
+      if (res?.ok && res.data) {
         btn.replaceWith(buildGrammarResultBox(res.data));
         positionPopover(anchorEl);
       } else {
@@ -3010,6 +3016,8 @@
 
     state.scorePanelEl.replaceChildren(head, wordsRow, heardRow);
     state.scorePanelEl.hidden = false;
+    // The line may have changed while listening; renderOverlay hides a score for a line no longer shown
+    scheduleRender();
   }
 
   function startSpeakingPractice() {
@@ -3219,7 +3227,11 @@
   // Handle YouTube SPA navigation between videos
   window.addEventListener('yt-navigate-finish', () => {
     closeWordPopover();
-    state.speechRecognition?.abort();
+    if (state.speechRecognition) {
+      // Silent stop: the 'aborted' error toast would otherwise appear on the new video
+      state.speechRecognition.onerror = null;
+      state.speechRecognition.abort();
+    }
     hideScorePanel();
     setLoopCue(null);
     if (state.isSpeedSetByExtension && state.videoEl) {
