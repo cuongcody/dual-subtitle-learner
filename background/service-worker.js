@@ -314,6 +314,42 @@ function resolveModelId(provider, settings) {
   return '';
 }
 
+/**
+ * POST a prompt to Gemini generateContent. The key travels in a header, not the URL,
+ * so it never lands in request logs, proxies or error messages.
+ */
+function fetchGeminiGenerate({ model, apiKey, prompt, maxOutputTokens }) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  return fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey
+    },
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.2, maxOutputTokens }
+    })
+  });
+}
+
+/**
+ * Keep only non-empty string translations for the requested cue ids, so a malformed
+ * AI/VPS reply can never render as "[object Object]" or mark a window complete.
+ */
+function sanitizeBatchTranslations(raw, cues) {
+  const clean = {};
+  if (!raw || typeof raw !== 'object') return clean;
+  for (const cue of cues) {
+    const key = String(cue?.id);
+    const value = raw[key];
+    if (typeof value === 'string' && value.trim()) {
+      clean[key] = value.trim();
+    }
+  }
+  return clean;
+}
+
 function getVpsBaseUrl(settings) {
   return String(settings.vpsBaseUrl || 'https://cuongcody.online/dual-subtitle-studio')
     .trim()
@@ -321,8 +357,14 @@ function getVpsBaseUrl(settings) {
 }
 
 async function callVpsAi(endpoint, body, settings, overrideBaseUrl = '', overridePassword = '') {
-  const baseUrl = (overrideBaseUrl || getVpsBaseUrl(settings)).replace(/\/+$/, '');
-  const password = String(overridePassword || settings.vpsPassword || '').trim();
+  const storedBaseUrl = getVpsBaseUrl(settings);
+  const baseUrl = (String(overrideBaseUrl || '').trim() || storedBaseUrl).replace(/\/+$/, '');
+  if (!/^https:\/\//i.test(baseUrl)) {
+    throw new Error('Cloud AI URL must use HTTPS.');
+  }
+  // Never send the stored password to a server other than the stored one
+  const storedPassword = baseUrl === storedBaseUrl ? settings.vpsPassword : '';
+  const password = String(overridePassword || storedPassword || '').trim();
   if (!password) {
     throw new Error('Please enter your VPS access password.');
   }
@@ -348,20 +390,9 @@ async function callVpsAi(endpoint, body, settings, overrideBaseUrl = '', overrid
  */
 async function translateWithGemini({ text, targetLang, previousLines, videoTitle, apiKey, model }) {
   const chosenModel = model || 'gemini-3.8-flash';
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(chosenModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const prompt = buildSubtitlePrompt({ text, targetLang, previousLines, videoTitle });
 
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts: [{ text: prompt }] }],
-      generationConfig: {
-        temperature: 0.2,
-        maxOutputTokens: 200
-      }
-    })
-  });
+  const response = await fetchGeminiGenerate({ model: chosenModel, apiKey, prompt, maxOutputTokens: 200 });
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
@@ -738,8 +769,9 @@ async function translateBatch(payload) {
         },
         settings
       );
-      if (data?.translations && Object.keys(data.translations).length > 0) {
-        return { translations: data.translations, isAi: true, provider };
+      const translations = sanitizeBatchTranslations(data?.translations, cues);
+      if (Object.keys(translations).length > 0) {
+        return { translations, isAi: true, provider };
       }
       aiFallbackReason = 'Empty AI response';
     } catch (err) {
@@ -748,26 +780,23 @@ async function translateBatch(payload) {
     }
   } else if (useAiForSubtitles && provider === 'gemini' && settings.geminiApiKey?.trim()) {
     try {
-      const model = resolveModelId('gemini', settings);
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.geminiApiKey.trim())}`;
       const prompt = buildBatchDialoguePrompt({ cues, targetLang, videoTitle });
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 4096 }
-        })
+      const res = await fetchGeminiGenerate({
+        model: resolveModelId('gemini', settings),
+        apiKey: settings.geminiApiKey.trim(),
+        prompt,
+        maxOutputTokens: 4096
       });
+      aiFallbackReason = `Gemini HTTP ${res.status}`;
       if (res.ok) {
         const data = await res.json();
         const raw = data?.candidates?.[0]?.content?.parts?.map((p) => p.text || '').join('') || '';
-        const parsed = extractJsonObject(raw);
-        if (parsed && Object.keys(parsed).length > 0) {
-          return { translations: parsed, isAi: true, provider: 'gemini' };
+        const translations = sanitizeBatchTranslations(extractJsonObject(raw), cues);
+        if (Object.keys(translations).length > 0) {
+          return { translations, isAi: true, provider: 'gemini' };
         }
+        aiFallbackReason = 'Gemini returned no usable translations';
       }
-      aiFallbackReason = `Gemini HTTP ${res.status}`;
     } catch (err) {
       aiFallbackReason = err?.message || 'Gemini unavailable';
       console.warn('[DSL] Gemini batch failed, falling back to Microsoft:', aiFallbackReason);
@@ -790,17 +819,18 @@ async function translateBatch(payload) {
           messages: [{ role: 'user', content: prompt }]
         })
       });
+      aiFallbackReason = `Claude HTTP ${res.status}`;
       if (res.ok) {
         const data = await res.json();
         const raw = Array.isArray(data?.content)
           ? data.content.filter((b) => b.type === 'text').map((b) => b.text).join('')
           : '';
-        const parsed = extractJsonObject(raw);
-        if (parsed && Object.keys(parsed).length > 0) {
-          return { translations: parsed, isAi: true, provider: 'claude' };
+        const translations = sanitizeBatchTranslations(extractJsonObject(raw), cues);
+        if (Object.keys(translations).length > 0) {
+          return { translations, isAi: true, provider: 'claude' };
         }
+        aiFallbackReason = 'Claude returned no usable translations';
       }
-      aiFallbackReason = `Claude HTTP ${res.status}`;
     } catch (err) {
       aiFallbackReason = err?.message || 'Claude unavailable';
       console.warn('[DSL] Claude batch failed, falling back to Microsoft:', aiFallbackReason);
@@ -896,15 +926,11 @@ async function fetchAiWordContext({ word, contextSentence, previousLines = [], v
 
   try {
     if (provider === 'gemini' && settings.geminiApiKey?.trim()) {
-      const model = resolveModelId('gemini', settings);
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(settings.geminiApiKey.trim())}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.2, maxOutputTokens: 250 }
-        })
+      const res = await fetchGeminiGenerate({
+        model: resolveModelId('gemini', settings),
+        apiKey: settings.geminiApiKey.trim(),
+        prompt,
+        maxOutputTokens: 250
       });
       if (!res.ok) return null;
       const data = await res.json();
@@ -1345,6 +1371,13 @@ async function saveWord(entry) {
     mastered: existingIndex >= 0 ? Boolean(list[existingIndex].mastered) : false,
     createdAt: new Date().toISOString()
   };
+  // Re-saving a word must not wipe its flashcard review progress
+  if (existingIndex >= 0) {
+    const previous = list[existingIndex];
+    for (const key of ['srsLevel', 'nextReviewAt', 'lastReviewedAt']) {
+      if (previous[key] !== undefined) record[key] = previous[key];
+    }
+  }
 
   if (existingIndex >= 0) {
     list.splice(existingIndex, 1);
@@ -1356,6 +1389,9 @@ async function saveWord(entry) {
 }
 
 async function removeWord(idOrNormalized) {
+  if (!idOrNormalized) {
+    throw new Error('Word id is required');
+  }
   const list = await getVocabulary();
   const next = list.filter(
     (item) => item.id !== idOrNormalized && item.normalized !== String(idOrNormalized).toLowerCase()
@@ -1364,7 +1400,11 @@ async function removeWord(idOrNormalized) {
   return { total: next.length };
 }
 
-chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+function isExtensionPageSender(sender) {
+  return typeof sender?.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     try {
       switch (message?.type) {
@@ -1389,6 +1429,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           break;
         }
         case MESSAGE_TYPES.TEST_PROVIDER: {
+          // Takes caller-supplied keys/URLs, so only the popup (not YouTube content scripts) may call it
+          if (!isExtensionPageSender(sender)) {
+            throw new Error('Not allowed');
+          }
           const result = await testProvider(message.payload || {});
           sendResponse({ ok: true, data: result });
           break;

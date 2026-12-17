@@ -151,6 +151,23 @@ const tsv = textUtils.vocabularyToAnkiTsv([
 assert.ok(tsv.startsWith('\uFEFFShe stayed _____.'), 'Anki TSV should start with BOM + Cloze front');
 assert.ok(tsv.includes('\t<b>resilient</b>'), 'Anki TSV should separate front/back with tab');
 
+const hostileTsv = textUtils.vocabularyToAnkiTsv([
+  {
+    word: 'pwn',
+    translation: '<script>alert(1)</script>',
+    contextSentence: 'Say pwn <img src=x onerror=alert(1)>',
+    contextTranslation: '<b onmouseover=alert(1)>hi</b>',
+    definition: '"quoted" & <i>tagged</i>'
+  }
+]);
+assert.doesNotMatch(hostileTsv, /<script|<img|onerror=alert\(1\)>|<b onmouseover|<i>tagged/, 'Anki TSV must HTML-escape caption and dictionary text');
+assert.ok(hostileTsv.includes('&lt;img src=x onerror=alert(1)&gt;'), 'Anki TSV should keep escaped caption text');
+
+assert.equal(textUtils.escapeCsvField('=HYPERLINK("http://evil")'), '"\'=HYPERLINK(""http://evil"")"');
+assert.equal(textUtils.escapeCsvField('+1+cmd'), "'+1+cmd");
+assert.equal(textUtils.escapeCsvField('@SUM(A1)'), "'@SUM(A1)");
+assert.equal(textUtils.escapeCsvField('plain text'), 'plain text');
+
 const srs1 = textUtils.computeNextSrs({ srsLevel: 0 }, 'good');
 assert.equal(srs1.srsLevel, 1);
 assert.equal(srs1.mastered, false);

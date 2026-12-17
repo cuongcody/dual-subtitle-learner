@@ -63,7 +63,11 @@
    * Escape a single CSV field safely (RFC 4180).
    */
   function escapeCsvField(value) {
-    const str = String(value ?? '');
+    let str = String(value ?? '');
+    // Caption text is uploader-controlled: neutralize spreadsheet formula injection (OWASP CSV injection)
+    if (/^[=+\-@\t\r]/.test(str)) {
+      str = `'${str}`;
+    }
     if (/[",\r\n]/.test(str)) {
       return `"${str.replace(/"/g, '""')}"`;
     }
@@ -268,18 +272,28 @@
     return src.replace(loose, '_____');
   }
 
+  function escapeHtml(value) {
+    return String(value ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
   /**
    * Export vocabulary as Anki-ready UTF-8 TSV (Front: Cloze + Context, Back: Word + Meaning + Link).
    */
   function vocabularyToAnkiTsv(items) {
-    const clean = (v) => String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim();
+    // Anki renders fields as HTML (and runs scripts), so every caption/dictionary value is escaped
+    const clean = (v) => escapeHtml(String(v ?? '').replace(/[\t\r\n]+/g, ' ').trim());
     const rows = [];
     for (const item of items || []) {
       const cloze = item.contextSentence
         ? makeClozeSentence(item.contextSentence, item.word)
         : item.word;
       const front = item.contextTranslation
-        ? `${cloze}<br><small>${clean(item.contextTranslation)}</small>`
+        ? `${clean(cloze)}<br><small>${clean(item.contextTranslation)}</small>`
         : clean(cloze);
       const link = buildYouTubeTimestampUrl(item.videoId, item.timestamp);
       const backParts = [
@@ -287,8 +301,8 @@
         clean(item.translation)
       ];
       if (item.definition) backParts.push(clean(item.definition));
-      if (link) backParts.push(`<a href="${link}">YouTube (${formatTimestamp(item.timestamp)})</a>`);
-      rows.push(`${clean(front)}\t${backParts.filter(Boolean).join('<br>')}`);
+      if (link) backParts.push(`<a href="${escapeHtml(link)}">YouTube (${formatTimestamp(item.timestamp)})</a>`);
+      rows.push(`${front}\t${backParts.filter(Boolean).join('<br>')}`);
     }
     return `\uFEFF${rows.join('\r\n')}`;
   }

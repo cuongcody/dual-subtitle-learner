@@ -12,6 +12,8 @@
 
   const MAX_CACHE_SIZE = 20000;
   const MAX_PERSISTED_VIDEOS = 25;
+  // chrome.storage.local caps at 10 MB; leave headroom so vocabulary and settings writes never hit quota
+  const MAX_VIDEO_CACHE_BYTES = 4 * 1024 * 1024;
   const PREFETCH_WINDOW_SIZE = 15;
   const FREE_DEBOUNCE_MS = 100;
   const AI_DEBOUNCE_MS = 320;
@@ -1560,6 +1562,11 @@
         const trimmed = {};
         for (const [k, v] of entries.slice(0, limit)) {
           trimmed[k] = v;
+        }
+        const isOverBudget = new TextEncoder().encode(JSON.stringify(trimmed)).length > MAX_VIDEO_CACHE_BYTES;
+        if (isOverBudget && limit > 1) {
+          limit = Math.max(1, Math.floor(limit / 2));
+          continue;
         }
         try {
           await chrome.storage.local.set({ [STORAGE_KEYS.VIDEO_CACHE]: trimmed });
