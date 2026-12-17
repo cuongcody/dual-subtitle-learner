@@ -68,6 +68,7 @@
     isSpeedSetByExtension: false,
     popoverEl: null,
     toastEl: null,
+    helpEl: null,
     progressEl: null,
     progressRingEl: null,
     progressTextEl: null,
@@ -161,20 +162,112 @@
       display: none;
     }
 
-    /* Circular AI Translation Progress Indicator + Hover Tooltip */
-    .dsl-progress-wrap {
+    /* Top-right HUD: Shortcuts Pill + Circular AI Translation Progress Indicator */
+    .dsl-top-hud {
       position: absolute;
       top: 12px;
       right: 12px;
       z-index: 68;
+      pointer-events: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dsl-help-wrap,
+    .dsl-progress-wrap {
+      position: relative;
       pointer-events: auto;
       display: inline-flex;
       flex-direction: column;
       align-items: flex-end;
     }
 
+    .dsl-help-wrap[hidden],
     .dsl-progress-wrap[hidden] {
       display: none;
+    }
+
+    .dsl-help-pill {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, 0.18);
+      background: rgba(12, 14, 20, 0.84);
+      color: #e2e8f0;
+      border-radius: 999px;
+      width: 28px;
+      height: 28px;
+      padding: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+      transition: border-color 0.2s ease, color 0.2s ease;
+    }
+
+    .dsl-help-pill:hover,
+    .dsl-help-pill:focus-visible {
+      border-color: rgba(165, 180, 252, 0.8);
+      color: #ffffff;
+      outline: none;
+    }
+
+    .dsl-help-tooltip {
+      position: absolute;
+      top: calc(100% + 8px);
+      right: 0;
+      width: 272px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: rgba(15, 23, 42, 0.96);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
+      color: #f8fafc;
+      font-size: 12px;
+      line-height: 1.45;
+      text-align: left;
+      pointer-events: none;
+      opacity: 0;
+      transform: translateY(-4px);
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+
+    .dsl-help-wrap:hover .dsl-help-tooltip,
+    .dsl-help-wrap:focus-within .dsl-help-tooltip,
+    .dsl-help-wrap.is-open .dsl-help-tooltip {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    .dsl-help-list {
+      margin: 4px 0 0;
+      padding: 0;
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .dsl-help-row {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 8px;
+      color: #cbd5e1;
+      font-size: 11.5px;
+    }
+
+    .dsl-help-key {
+      flex-shrink: 0;
+      padding: 1px 6px;
+      border-radius: 5px;
+      background: rgba(255, 255, 255, 0.1);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #fde68a;
+      font-weight: 700;
+      font-size: 10.5px;
     }
 
     .dsl-progress-pill {
@@ -1179,7 +1272,68 @@
       }
     });
 
-    // Circular translation progress indicator with first-time user hover tooltip
+    // Top-right HUD: Shortcuts Pill (?) + Circular Translation Progress Indicator
+    const topHud = document.createElement('div');
+    topHud.className = 'dsl-top-hud';
+
+    const helpWrap = document.createElement('div');
+    helpWrap.className = 'dsl-help-wrap';
+    helpWrap.hidden = !state.settings.enabled;
+
+    const helpBtn = document.createElement('button');
+    helpBtn.type = 'button';
+    helpBtn.className = 'dsl-help-pill';
+    helpBtn.textContent = '?';
+    helpBtn.setAttribute('aria-label', 'Dual Subtitle shortcuts');
+    helpBtn.addEventListener('click', (event) => {
+      event.stopPropagation();
+      helpWrap.classList.toggle('is-open');
+    });
+
+    const helpTooltip = document.createElement('div');
+    helpTooltip.className = 'dsl-help-tooltip';
+    helpTooltip.setAttribute('role', 'tooltip');
+
+    const helpTitle = document.createElement('div');
+    helpTitle.className = 'dsl-tt-title';
+    helpTitle.textContent = 'Shortcuts & Controls';
+
+    const helpList = document.createElement('ul');
+    helpList.className = 'dsl-help-list';
+    const shortcutRows = SpeechRecognitionCtor
+      ? [
+          ['Click word', 'Highlight & speak word'],
+          ['Double-click', 'Look up & 🧠 Grammar'],
+          ['Shift + Click', 'Look up full phrase'],
+          ['R', 'Loop current line (🔁)'],
+          ['A / S / D', 'Prev / Repeat / Next line'],
+          ['V', 'Reveal blurred line'],
+          ['Hover subs', '🔁 Loop · 1× Speed · 🎤 Line']
+        ]
+      : [
+          ['Click word', 'Look up & 🧠 Grammar'],
+          ['Shift + Click', 'Look up full phrase'],
+          ['R', 'Loop current line (🔁)'],
+          ['A / S / D', 'Prev / Repeat / Next line'],
+          ['V', 'Reveal blurred line'],
+          ['Hover subs', '🔁 Loop · 1× Speed']
+        ];
+
+    for (const [keyLabel, descLabel] of shortcutRows) {
+      const li = document.createElement('li');
+      li.className = 'dsl-help-row';
+      const k = document.createElement('span');
+      k.className = 'dsl-help-key';
+      k.textContent = keyLabel;
+      const d = document.createElement('span');
+      d.textContent = descLabel;
+      li.append(k, d);
+      helpList.appendChild(li);
+    }
+
+    helpTooltip.append(helpTitle, helpList);
+    helpWrap.append(helpBtn, helpTooltip);
+
     const progressWrap = document.createElement('div');
     progressWrap.className = 'dsl-progress-wrap';
     progressWrap.hidden = true;
@@ -1249,12 +1403,15 @@
     tooltip.append(ttTitle, ttMeta, ttDesc, ttHint);
     progressWrap.append(progressBtn, tooltip);
 
-    shadow.append(styleEl, mobilePill, progressWrap, stage, popover);
+    topHud.append(helpWrap, progressWrap);
+
+    shadow.append(styleEl, mobilePill, topHud, stage, popover);
     playerEl.appendChild(host);
 
     state.hostEl = host;
     state.shadowRoot = shadow;
     state.mobilePillBtn = mobilePill;
+    state.helpEl = helpWrap;
     state.progressEl = progressWrap;
     state.progressRingEl = fgCircle;
     state.progressTextEl = progressText;
@@ -1966,6 +2123,9 @@
   }
 
   function updateTranslationProgressUI() {
+    if (state.helpEl) {
+      state.helpEl.hidden = !state.settings.enabled;
+    }
     if (!state.progressEl || !state.progressRingEl || !state.progressTextEl) return;
 
     const total = state.timelineCues.length;
@@ -2980,9 +3140,10 @@
     }
   }
 
-  // Close popover on outside click or Escape key
+  // Close popover or shortcuts tooltip on outside click or Escape key
   document.addEventListener('click', () => {
     if (state.popoverOpen) closeWordPopover();
+    state.helpEl?.classList.remove('is-open');
   });
 
   function formatPlaybackRate(rate) {
