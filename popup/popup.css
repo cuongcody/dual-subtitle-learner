@@ -223,6 +223,7 @@ body {
 }
 
 .field select,
+.field input[type="email"],
 .field input[type="password"],
 .field input[type="text"],
 .vocab-toolbar input[type="search"] {
