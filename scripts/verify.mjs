@@ -249,7 +249,7 @@ function loadServiceWorker({ settings, fetchImpl }) {
   };
   vm.createContext(context);
   const swSource = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
-  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar };`, context);
+  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, parseLegacyVideoCacheKey, mergeVocabularyLists };`, context);
   return context.__sw;
 }
 
@@ -285,6 +285,23 @@ await assert.rejects(
   /own Gemini or Claude/
 );
 await assert.rejects(swGrammar.explainGrammar({ sentence: '   ', targetLang: 'vi' }), /Empty sentence/);
+
+// 13. Service worker: first-login migration helpers
+assert.deepEqual({ ...swGrammar.parseLegacyVideoCacheKey('UF8uR6Z6KLc|microsoft|vi') }, {
+  videoId: 'UF8uR6Z6KLc',
+  providerStage: 'free',
+  targetLang: 'vi'
+});
+assert.deepEqual({ ...swGrammar.parseLegacyVideoCacheKey('UF8uR6Z6KLc|vps_claude|vi') }, {
+  videoId: 'UF8uR6Z6KLc',
+  providerStage: 'ai',
+  targetLang: 'vi'
+});
+const mergedVocab = swGrammar.mergeVocabularyLists(
+  [{ id: '1', word: 'Legacy', normalized: 'legacy', srsLevel: 2, createdAt: '2026-12-01T00:00:00Z' }],
+  [{ id: '2', word: 'Cloud', normalized: 'cloud', srsLevel: 1, updatedAt: Date.now() }]
+);
+assert.equal(mergedVocab.length, 2, 'First-login merge must keep both pre-release local words and cloud words');
 
 // 13. Unit test buildWordClip (Listen plays only the target word)
 const assertNear = (actual, expected, label) =>

@@ -50,6 +50,7 @@ const STORAGE_KEYS = {
   SETTINGS: 'dsl_settings',
   VOCABULARY: 'dsl_vocabulary',
   IPA_CACHE: 'dsl_ipa_cache',
+  VIDEO_CACHE: 'dsl_video_cache',
   SYNC_AUTH: 'dsl_sync_auth',
   SYNC_TOMBSTONES: 'dsl_sync_tombstones'
 };
@@ -1568,6 +1569,92 @@ async function callSyncApi(endpoint, { method = 'GET', body = null, token = '' }
   return data;
 }
 
+function parseLegacyVideoCacheKey(cacheKey) {
+  const parts = String(cacheKey || '').split('|');
+  if (parts.length < 3) return null;
+  const [videoId, provider, targetLang] = parts;
+  if (!videoId || !targetLang) return null;
+  const isAi =
+    provider === 'gemini' ||
+    provider === 'claude' ||
+    provider === 'vps_gemini' ||
+    provider === 'vps_claude' ||
+    provider === 'ai';
+  return { videoId, providerStage: isAi ? 'ai' : 'free', targetLang };
+}
+
+async function migrateLocalStorageOnFirstLogin(token) {
+  // 1. Backfill updatedAt on pre-v1.9.0 vocabulary items and sync all local words
+  const data = await chrome.storage.local.get([
+    STORAGE_KEYS.VOCABULARY,
+    STORAGE_KEYS.VIDEO_CACHE
+  ]);
+  const rawVocab = Array.isArray(data[STORAGE_KEYS.VOCABULARY]) ? data[STORAGE_KEYS.VOCABULARY] : [];
+  let vocabNormalizedChanged = false;
+  const normalizedVocab = rawVocab.map((item) => {
+    if (!item || typeof item !== 'object') return item;
+    if (Number.isFinite(Number(item.updatedAt)) && Number(item.updatedAt) > 0) return item;
+    vocabNormalizedChanged = true;
+    const fallbackTs = Date.parse(item.createdAt) || Date.now();
+    return { ...item, updatedAt: fallbackTs };
+  });
+  if (vocabNormalizedChanged) {
+    await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: normalizedVocab });
+  }
+
+  const migratedWords = normalizedVocab.length;
+  const vocabSyncRes = await syncVocabularyWithServer().catch(() => null);
+
+  // 2. Migrate all pre-v1.9.0 cached video translations from dsl_video_cache
+  const videoStore =
+    data[STORAGE_KEYS.VIDEO_CACHE] && typeof data[STORAGE_KEYS.VIDEO_CACHE] === 'object'
+      ? data[STORAGE_KEYS.VIDEO_CACHE]
+      : {};
+  let migratedTranscripts = 0;
+  for (const [cacheKey, entry] of Object.entries(videoStore)) {
+    if (!entry || !entry.map || typeof entry.map !== 'object') continue;
+    const count = Object.keys(entry.map).length;
+    if (count === 0) continue;
+    const parsed = parseLegacyVideoCacheKey(cacheKey);
+    if (!parsed) continue;
+    try {
+      await callSyncApi(`/sync/transcripts/${encodeURIComponent(parsed.videoId)}`, {
+        method: 'PUT',
+        token,
+        body: {
+          sourceLang: 'auto',
+          targetLang: parsed.targetLang,
+          providerStage: parsed.providerStage,
+          videoTitle: '',
+          cues: [],
+          translations: entry.map
+        }
+      });
+      migratedTranscripts++;
+    } catch (err) {
+      console.warn('[DSL] Failed to migrate cached video:', parsed.videoId, err?.message);
+    }
+  }
+
+  // 3. Refresh authoritative stats from server
+  let stats = vocabSyncRes?.stats || { vocabCount: migratedWords, transcriptCount: migratedTranscripts };
+  try {
+    const me = await callSyncApi('/auth/me', { token });
+    if (me?.stats) stats = me.stats;
+  } catch {
+    // Keep best-effort stats
+  }
+
+  const auth = await getSyncAuth();
+  if (auth) {
+    await chrome.storage.local.set({
+      [STORAGE_KEYS.SYNC_AUTH]: { ...auth, stats, migratedAt: Date.now() }
+    });
+  }
+
+  return { migratedWords, migratedTranscripts, stats };
+}
+
 async function authRegister({ email, password, displayName = '', inviteCode = '' }) {
   const data = await callSyncApi('/auth/register', {
     method: 'POST',
@@ -1581,8 +1668,17 @@ async function authRegister({ email, password, displayName = '', inviteCode = ''
     stats: { vocabCount: 0, transcriptCount: 0 }
   };
   await chrome.storage.local.set({ [STORAGE_KEYS.SYNC_AUTH]: auth });
-  const syncRes = await syncVocabularyWithServer().catch(() => null);
-  return { user: auth.user, stats: syncRes?.stats || auth.stats };
+  const migration = await migrateLocalStorageOnFirstLogin(data.token).catch(() => ({
+    migratedWords: 0,
+    migratedTranscripts: 0,
+    stats: auth.stats
+  }));
+  return {
+    user: auth.user,
+    stats: migration.stats,
+    migratedWords: migration.migratedWords,
+    migratedTranscripts: migration.migratedTranscripts
+  };
 }
 
 async function authLogin({ email, password }) {
@@ -1598,8 +1694,17 @@ async function authLogin({ email, password }) {
     stats: data.stats || { vocabCount: 0, transcriptCount: 0 }
   };
   await chrome.storage.local.set({ [STORAGE_KEYS.SYNC_AUTH]: auth });
-  const syncRes = await syncVocabularyWithServer().catch(() => null);
-  return { user: auth.user, stats: syncRes?.stats || auth.stats };
+  const migration = await migrateLocalStorageOnFirstLogin(data.token).catch(() => ({
+    migratedWords: 0,
+    migratedTranscripts: 0,
+    stats: auth.stats
+  }));
+  return {
+    user: auth.user,
+    stats: migration.stats,
+    migratedWords: migration.migratedWords,
+    migratedTranscripts: migration.migratedTranscripts
+  };
 }
 
 async function authLogout() {

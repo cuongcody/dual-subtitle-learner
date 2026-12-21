@@ -577,7 +577,13 @@
       els.syncPassword.value = '';
       await reloadVocabularyFromStorage();
       renderSyncAccount({ signedIn: true, user: res.data.user, stats: res.data.stats });
-      showSyncStatus('✓ Signed in & synced!', false);
+      const mw = Number(res.data.migratedWords) || 0;
+      const mt = Number(res.data.migratedTranscripts) || 0;
+      if (mw > 0 || mt > 0) {
+        showSyncStatus(`✓ Signed in! Migrated ${mw} words & ${mt} cached videos.`, false);
+      } else {
+        showSyncStatus('✓ Signed in & synced!', false);
+      }
     } catch (err) {
       showSyncStatus(err?.message || 'Authentication failed.', true);
     } finally {
