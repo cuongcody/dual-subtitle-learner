@@ -49,8 +49,12 @@ const LANGUAGE_NAMES = {
 const STORAGE_KEYS = {
   SETTINGS: 'dsl_settings',
   VOCABULARY: 'dsl_vocabulary',
-  IPA_CACHE: 'dsl_ipa_cache'
+  IPA_CACHE: 'dsl_ipa_cache',
+  SYNC_AUTH: 'dsl_sync_auth',
+  SYNC_TOMBSTONES: 'dsl_sync_tombstones'
 };
+
+const SYNC_API_BASE = 'https://cuongcody.online/dual-subtitle-backend/api';
 
 const MESSAGE_TYPES = {
   TRANSLATE_TEXT: 'DSL_TRANSLATE_TEXT',
@@ -62,7 +66,14 @@ const MESSAGE_TYPES = {
   GET_VOCABULARY: 'DSL_GET_VOCABULARY',
   SETTINGS_UPDATED: 'DSL_SETTINGS_UPDATED',
   TEST_PROVIDER: 'DSL_TEST_PROVIDER',
-  EXPLAIN_GRAMMAR: 'DSL_EXPLAIN_GRAMMAR'
+  EXPLAIN_GRAMMAR: 'DSL_EXPLAIN_GRAMMAR',
+  AUTH_REGISTER: 'DSL_AUTH_REGISTER',
+  AUTH_LOGIN: 'DSL_AUTH_LOGIN',
+  AUTH_LOGOUT: 'DSL_AUTH_LOGOUT',
+  AUTH_STATUS: 'DSL_AUTH_STATUS',
+  SYNC_VOCAB_NOW: 'DSL_SYNC_VOCAB_NOW',
+  SYNC_PULL_TRANSCRIPT: 'DSL_SYNC_PULL_TRANSCRIPT',
+  SYNC_PUSH_TRANSCRIPT: 'DSL_SYNC_PUSH_TRANSCRIPT'
 };
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -1464,7 +1475,8 @@ async function saveWord(entry) {
     timestamp: Number.isFinite(Number(entry.timestamp)) ? Math.floor(Number(entry.timestamp)) : 0,
     targetLang,
     mastered: existingIndex >= 0 ? Boolean(list[existingIndex].mastered) : false,
-    createdAt: new Date().toISOString()
+    createdAt: existingIndex >= 0 ? list[existingIndex].createdAt || new Date().toISOString() : new Date().toISOString(),
+    updatedAt: Date.now()
   };
   // Re-saving a word must not wipe its flashcard review progress
   if (existingIndex >= 0) {
@@ -1479,7 +1491,17 @@ async function saveWord(entry) {
   }
   list.unshift(record);
 
-  await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: list });
+  // Remove any tombstone for this word if it was previously deleted
+  const tombData = await chrome.storage.local.get(STORAGE_KEYS.SYNC_TOMBSTONES);
+  const tombs = Array.isArray(tombData[STORAGE_KEYS.SYNC_TOMBSTONES])
+    ? tombData[STORAGE_KEYS.SYNC_TOMBSTONES].filter((t) => t?.normalized !== normalized)
+    : [];
+
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.VOCABULARY]: list,
+    [STORAGE_KEYS.SYNC_TOMBSTONES]: tombs
+  });
+  scheduleBackgroundVocabSync();
   return { saved: record, total: list.length };
 }
 
@@ -1488,11 +1510,250 @@ async function removeWord(idOrNormalized) {
     throw new Error('Word id is required');
   }
   const list = await getVocabulary();
-  const next = list.filter(
-    (item) => item.id !== idOrNormalized && item.normalized !== String(idOrNormalized).toLowerCase()
+  const targetLower = String(idOrNormalized).toLowerCase();
+  const removedItems = list.filter(
+    (item) => item.id === idOrNormalized || item.normalized === targetLower
   );
-  await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: next });
+  const next = list.filter(
+    (item) => item.id !== idOrNormalized && item.normalized !== targetLower
+  );
+
+  const tombData = await chrome.storage.local.get(STORAGE_KEYS.SYNC_TOMBSTONES);
+  const tombs = Array.isArray(tombData[STORAGE_KEYS.SYNC_TOMBSTONES])
+    ? [...tombData[STORAGE_KEYS.SYNC_TOMBSTONES]]
+    : [];
+  const now = Date.now();
+  for (const item of removedItems) {
+    const norm = item.normalized || String(item.word || '').toLowerCase();
+    if (!norm) continue;
+    const idx = tombs.findIndex((t) => t?.normalized === norm);
+    const entry = { normalized: norm, deletedAt: now, updatedAt: now };
+    if (idx >= 0) tombs[idx] = entry;
+    else tombs.push(entry);
+  }
+
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.VOCABULARY]: next,
+    [STORAGE_KEYS.SYNC_TOMBSTONES]: tombs.slice(-500)
+  });
+  scheduleBackgroundVocabSync();
   return { total: next.length };
+}
+
+// --- Cloud Account Auth & Sync (dual-subtitle-backend) ---
+
+let vocabSyncTimer = null;
+
+async function getSyncAuth() {
+  const data = await chrome.storage.local.get(STORAGE_KEYS.SYNC_AUTH);
+  const auth = data[STORAGE_KEYS.SYNC_AUTH];
+  return auth && typeof auth === 'object' && auth.token ? auth : null;
+}
+
+async function callSyncApi(endpoint, { method = 'GET', body = null, token = '' } = {}) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const res = await fetch(`${SYNC_API_BASE}${endpoint}`, {
+    method,
+    headers,
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+  if (res.status === 401 && token) {
+    await chrome.storage.local.remove(STORAGE_KEYS.SYNC_AUTH);
+  }
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || `Sync server HTTP ${res.status}`);
+  }
+  return data;
+}
+
+async function authRegister({ email, password, displayName = '', inviteCode = '' }) {
+  const data = await callSyncApi('/auth/register', {
+    method: 'POST',
+    body: { email, password, displayName, inviteCode, deviceLabel: 'Browser Extension' }
+  });
+  const auth = {
+    token: data.token,
+    user: data.user,
+    lastVocabSyncAt: 0,
+    lastSyncAt: 0,
+    stats: { vocabCount: 0, transcriptCount: 0 }
+  };
+  await chrome.storage.local.set({ [STORAGE_KEYS.SYNC_AUTH]: auth });
+  const syncRes = await syncVocabularyWithServer().catch(() => null);
+  return { user: auth.user, stats: syncRes?.stats || auth.stats };
+}
+
+async function authLogin({ email, password }) {
+  const data = await callSyncApi('/auth/login', {
+    method: 'POST',
+    body: { email, password, deviceLabel: 'Browser Extension' }
+  });
+  const auth = {
+    token: data.token,
+    user: data.user,
+    lastVocabSyncAt: 0,
+    lastSyncAt: 0,
+    stats: data.stats || { vocabCount: 0, transcriptCount: 0 }
+  };
+  await chrome.storage.local.set({ [STORAGE_KEYS.SYNC_AUTH]: auth });
+  const syncRes = await syncVocabularyWithServer().catch(() => null);
+  return { user: auth.user, stats: syncRes?.stats || auth.stats };
+}
+
+async function authLogout() {
+  const auth = await getSyncAuth();
+  if (auth?.token) {
+    await callSyncApi('/auth/logout', { method: 'POST', token: auth.token }).catch(() => {});
+  }
+  await chrome.storage.local.remove(STORAGE_KEYS.SYNC_AUTH);
+  return { signedOut: true };
+}
+
+async function authStatus() {
+  const auth = await getSyncAuth();
+  if (!auth) return { signedIn: false };
+  try {
+    const data = await callSyncApi('/auth/me', { token: auth.token });
+    const updated = { ...auth, user: data.user, stats: data.stats || auth.stats };
+    await chrome.storage.local.set({ [STORAGE_KEYS.SYNC_AUTH]: updated });
+    return {
+      signedIn: true,
+      user: updated.user,
+      stats: updated.stats,
+      lastSyncAt: updated.lastSyncAt || 0
+    };
+  } catch (err) {
+    const stillAuthed = await getSyncAuth();
+    if (!stillAuthed) return { signedIn: false };
+    return {
+      signedIn: true,
+      user: auth.user,
+      stats: auth.stats,
+      lastSyncAt: auth.lastSyncAt || 0,
+      offline: true,
+      error: err?.message
+    };
+  }
+}
+
+function mergeVocabularyLists(localList, serverChanges) {
+  const byNorm = new Map();
+  for (const item of localList || []) {
+    const norm = item.normalized || String(item.word || '').toLowerCase();
+    if (norm) byNorm.set(norm, item);
+  }
+  for (const remote of serverChanges || []) {
+    const norm = remote.normalized || String(remote.word || '').toLowerCase();
+    if (!norm) continue;
+    const local = byNorm.get(norm);
+    const localUpdated = Number(local?.updatedAt) || 0;
+    const remoteUpdated = Number(remote.updatedAt) || 0;
+    if (remote.deletedAt) {
+      if (!local || remoteUpdated >= localUpdated) {
+        byNorm.delete(norm);
+      }
+      continue;
+    }
+    if (!local || remoteUpdated >= localUpdated) {
+      const mergedSrs = Math.max(Number(local?.srsLevel) || 0, Number(remote.srsLevel) || 0);
+      byNorm.set(norm, {
+        ...local,
+        ...remote,
+        id: local?.id || remote.id || norm,
+        normalized: norm,
+        srsLevel: mergedSrs,
+        mastered: Boolean(remote.mastered) || mergedSrs >= 4
+      });
+    }
+  }
+  return Array.from(byNorm.values()).sort(
+    (a, b) => (Number(b.updatedAt) || Date.parse(b.createdAt) || 0) - (Number(a.updatedAt) || Date.parse(a.createdAt) || 0)
+  );
+}
+
+async function syncVocabularyWithServer() {
+  const auth = await getSyncAuth();
+  if (!auth) return { skipped: true };
+
+  const data = await chrome.storage.local.get([
+    STORAGE_KEYS.VOCABULARY,
+    STORAGE_KEYS.SYNC_TOMBSTONES
+  ]);
+  const localVocab = Array.isArray(data[STORAGE_KEYS.VOCABULARY]) ? data[STORAGE_KEYS.VOCABULARY] : [];
+  const tombstones = Array.isArray(data[STORAGE_KEYS.SYNC_TOMBSTONES]) ? data[STORAGE_KEYS.SYNC_TOMBSTONES] : [];
+  const since = Number(auth.lastVocabSyncAt) || 0;
+
+  const outgoing = [
+    ...localVocab.filter((item) => !since || (Number(item.updatedAt) || Date.now()) >= since),
+    ...tombstones
+  ];
+
+  const res = await callSyncApi('/sync/vocabulary', {
+    method: 'POST',
+    token: auth.token,
+    body: { since, changes: outgoing }
+  });
+
+  const merged = mergeVocabularyLists(localVocab, res.changes || []);
+  const nextAuth = {
+    ...auth,
+    lastVocabSyncAt: res.serverTime || Date.now(),
+    lastSyncAt: Date.now(),
+    stats: res.stats || auth.stats
+  };
+
+  await chrome.storage.local.set({
+    [STORAGE_KEYS.VOCABULARY]: merged,
+    [STORAGE_KEYS.SYNC_TOMBSTONES]: [],
+    [STORAGE_KEYS.SYNC_AUTH]: nextAuth
+  });
+
+  return {
+    total: merged.length,
+    stats: nextAuth.stats,
+    lastSyncAt: nextAuth.lastSyncAt
+  };
+}
+
+function scheduleBackgroundVocabSync() {
+  clearTimeout(vocabSyncTimer);
+  vocabSyncTimer = setTimeout(() => {
+    syncVocabularyWithServer().catch((err) => {
+      console.warn('[DSL] Background vocab sync skipped:', err?.message);
+    });
+  }, 1200);
+}
+
+async function pullTranscriptFromServer({ videoId, targetLang = 'vi', stage = 'free' }) {
+  const auth = await getSyncAuth();
+  if (!auth || !videoId) return null;
+  const qs = `targetLang=${encodeURIComponent(targetLang)}&stage=${encodeURIComponent(stage)}`;
+  try {
+    const res = await callSyncApi(`/sync/transcripts/${encodeURIComponent(videoId)}?${qs}`, {
+      token: auth.token
+    });
+    return res.transcript || null;
+  } catch {
+    return null;
+  }
+}
+
+async function pushTranscriptToServer(payload) {
+  const auth = await getSyncAuth();
+  if (!auth || !payload?.videoId) return { skipped: true };
+  try {
+    const res = await callSyncApi(`/sync/transcripts/${encodeURIComponent(payload.videoId)}`, {
+      method: 'PUT',
+      token: auth.token,
+      body: payload
+    });
+    return res.transcript || { ok: true };
+  } catch (err) {
+    console.warn('[DSL] Transcript sync push failed:', err?.message);
+    return { skipped: true };
+  }
 }
 
 function isExtensionPageSender(sender) {
@@ -1550,6 +1811,46 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case MESSAGE_TYPES.GET_VOCABULARY: {
           const list = await getVocabulary();
           sendResponse({ ok: true, data: list });
+          break;
+        }
+        case MESSAGE_TYPES.AUTH_REGISTER: {
+          if (!isExtensionPageSender(sender)) throw new Error('Not allowed');
+          const result = await authRegister(message.payload || {});
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.AUTH_LOGIN: {
+          if (!isExtensionPageSender(sender)) throw new Error('Not allowed');
+          const result = await authLogin(message.payload || {});
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.AUTH_LOGOUT: {
+          if (!isExtensionPageSender(sender)) throw new Error('Not allowed');
+          const result = await authLogout();
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.AUTH_STATUS: {
+          if (!isExtensionPageSender(sender)) throw new Error('Not allowed');
+          const result = await authStatus();
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.SYNC_VOCAB_NOW: {
+          if (!isExtensionPageSender(sender)) throw new Error('Not allowed');
+          const result = await syncVocabularyWithServer();
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.SYNC_PULL_TRANSCRIPT: {
+          const result = await pullTranscriptFromServer(message.payload || {});
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.SYNC_PUSH_TRANSCRIPT: {
+          const result = await pushTranscriptToServer(message.payload || {});
+          sendResponse({ ok: true, data: result });
           break;
         }
         default:

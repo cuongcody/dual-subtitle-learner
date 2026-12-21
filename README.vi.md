@@ -17,6 +17,7 @@ Tiện ích mở rộng đa trình duyệt (Manifest V3) hỗ trợ **Chrome, Mi
 - **Chấm điểm phát âm**: Click vào 1 từ để highlight và đọc thử ngay (double-click để tra nghĩa), hoặc nhấn 🎤 để đọc cả câu phụ đề và xem từ nào đúng/sai cùng điểm % (Chrome, Edge, Safari).
 - **Phân tích ngữ pháp bằng AI**: Một cú nhấp trong popup từ vựng giải thích cấu trúc câu, thì và thành ngữ bằng ngôn ngữ của bạn (cần API key Gemini / Claude riêng).
 - **Giao diện tối ưu cho điện thoại (`m.youtube.com`)**: Dải phụ đề ngay dưới video khi cầm dọc + chế độ tràn màn hình (`⛶`) khi xoay ngang (thay cho iOS fullscreen), tap vào từ để tra nghĩa và luyện đọc `🎤` ngay trong popup trên iPhone Safari & Firefox Android.
+- **Đăng nhập & Đồng bộ đám mây**: Tùy chọn Đăng ký / Đăng nhập (`dual-subtitle-backend`) để tự động đồng bộ Sổ từ vựng (kèm tiến độ SRS & trạng thái xóa) và Transcript/bản dịch video YouTube giữa mọi thiết bị.
 
 ## Hỗ trợ đa trình duyệt & Cài đặt
 

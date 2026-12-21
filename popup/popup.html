@@ -37,6 +37,34 @@
   <main class="content">
     <!-- Settings Tab -->
     <section id="panel-settings" class="panel" role="tabpanel">
+      <div id="sync-account-card" class="ai-config-card" style="margin-bottom:12px;">
+        <div id="sync-logged-out">
+          <div class="field" style="margin-bottom:8px;">
+            <label for="sync-email">Cloud Account Sync (Words &amp; Transcripts)</label>
+            <input type="email" id="sync-email" placeholder="Email address" autocomplete="email" style="margin-bottom:6px;" />
+            <input type="password" id="sync-password" placeholder="Password (min 8 chars)" autocomplete="current-password" />
+          </div>
+          <div class="key-row" style="gap:6px;">
+            <button type="button" id="btn-sync-login" class="btn-secondary" style="flex:1;">Sign In</button>
+            <button type="button" id="btn-sync-register" class="btn-secondary" style="flex:1;">Register</button>
+          </div>
+        </div>
+
+        <div id="sync-logged-in" hidden>
+          <div class="field" style="margin-bottom:6px;">
+            <label>Cloud Sync Active</label>
+            <div id="sync-user-email" style="font-size:12.5px;font-weight:600;word-break:break-all;"></div>
+            <div id="sync-user-stats" style="font-size:11.5px;color:var(--text-muted);margin-top:2px;"></div>
+          </div>
+          <div class="key-row" style="gap:6px;">
+            <button type="button" id="btn-sync-now" class="btn-secondary" style="flex:1;">Sync Now</button>
+            <button type="button" id="btn-sync-logout" class="btn-secondary">Sign Out</button>
+          </div>
+        </div>
+
+        <p id="sync-status" class="test-status" hidden></p>
+      </div>
+
       <div class="field">
         <label for="target-lang">Target language (2nd subtitle)</label>
         <select id="target-lang"></select>

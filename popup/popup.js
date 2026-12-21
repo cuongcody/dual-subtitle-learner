@@ -22,6 +22,17 @@
 
   const els = {
     toggleEnabled: document.getElementById('toggle-enabled'),
+    syncLoggedOut: document.getElementById('sync-logged-out'),
+    syncLoggedIn: document.getElementById('sync-logged-in'),
+    syncEmail: document.getElementById('sync-email'),
+    syncPassword: document.getElementById('sync-password'),
+    btnSyncLogin: document.getElementById('btn-sync-login'),
+    btnSyncRegister: document.getElementById('btn-sync-register'),
+    syncUserEmail: document.getElementById('sync-user-email'),
+    syncUserStats: document.getElementById('sync-user-stats'),
+    btnSyncNow: document.getElementById('btn-sync-now'),
+    btnSyncLogout: document.getElementById('btn-sync-logout'),
+    syncStatus: document.getElementById('sync-status'),
     targetLang: document.getElementById('target-lang'),
     sourceLang: document.getElementById('source-lang'),
     translationProvider: document.getElementById('translation-provider'),
@@ -465,14 +476,16 @@
     if (!item) return;
 
     const srsUpdate = computeNextSrs(item, rating);
+    const now = Date.now();
     state.vocabulary = state.vocabulary.map((v) =>
-      v.id === item.id ? { ...v, ...srsUpdate } : v
+      v.id === item.id ? { ...v, ...srsUpdate, updatedAt: now } : v
     );
     await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: state.vocabulary });
+    triggerVocabSyncSilently();
 
     if (rating === 'again') {
       // Re-insert near the end of current session so learner practices it again
-      state.reviewQueue.push({ ...item, ...srsUpdate });
+      state.reviewQueue.push({ ...item, ...srsUpdate, updatedAt: now });
     }
     state.reviewIndex++;
     renderVocabulary();
@@ -480,17 +493,97 @@
   }
 
   async function toggleMastered(id) {
+    const now = Date.now();
     state.vocabulary = state.vocabulary.map((item) =>
-      item.id === id ? { ...item, mastered: !item.mastered } : item
+      item.id === id ? { ...item, mastered: !item.mastered, updatedAt: now } : item
     );
     await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: state.vocabulary });
+    triggerVocabSyncSilently();
     renderVocabulary();
   }
 
   async function deleteWord(id) {
-    state.vocabulary = state.vocabulary.filter((item) => item.id !== id);
-    await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: state.vocabulary });
+    const res = await chrome.runtime.sendMessage({
+      type: MESSAGE_TYPES.REMOVE_WORD,
+      payload: { id }
+    }).catch(() => null);
+    if (!res?.ok) {
+      state.vocabulary = state.vocabulary.filter((item) => item.id !== id);
+      await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: state.vocabulary });
+    } else {
+      state.vocabulary = state.vocabulary.filter((item) => item.id !== id);
+    }
     renderVocabulary();
+  }
+
+  function showSyncStatus(message, isError = false) {
+    if (!els.syncStatus) return;
+    els.syncStatus.textContent = message;
+    els.syncStatus.classList.toggle('is-error', isError);
+    els.syncStatus.classList.toggle('is-ok', !isError);
+    els.syncStatus.hidden = !message;
+  }
+
+  function renderSyncAccount(authInfo) {
+    const signedIn = Boolean(authInfo?.signedIn && authInfo?.user?.email);
+    els.syncLoggedOut.hidden = signedIn;
+    els.syncLoggedIn.hidden = !signedIn;
+    if (signedIn) {
+      els.syncUserEmail.textContent = authInfo.user.email;
+      const w = authInfo.stats?.vocabCount ?? state.vocabulary.length;
+      const t = authInfo.stats?.transcriptCount ?? 0;
+      els.syncUserStats.textContent = `${w} synced words · ${t} synced transcripts`;
+    }
+  }
+
+  async function refreshSyncAccountStatus() {
+    try {
+      const res = await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.AUTH_STATUS });
+      if (res?.ok) {
+        renderSyncAccount(res.data);
+      }
+    } catch {
+      renderSyncAccount({ signedIn: false });
+    }
+  }
+
+  async function reloadVocabularyFromStorage() {
+    const data = await chrome.storage.local.get(STORAGE_KEYS.VOCABULARY);
+    state.vocabulary = Array.isArray(data[STORAGE_KEYS.VOCABULARY]) ? data[STORAGE_KEYS.VOCABULARY] : [];
+    renderVocabulary();
+  }
+
+  function triggerVocabSyncSilently() {
+    chrome.runtime.sendMessage({ type: MESSAGE_TYPES.SYNC_VOCAB_NOW }).catch(() => {});
+  }
+
+  async function handleAuthSubmit(mode) {
+    const email = els.syncEmail.value.trim();
+    const password = els.syncPassword.value;
+    if (!email || !password) {
+      showSyncStatus('Enter email and password.', true);
+      return;
+    }
+    els.btnSyncLogin.disabled = true;
+    els.btnSyncRegister.disabled = true;
+    showSyncStatus(mode === 'register' ? 'Creating account & syncing…' : 'Signing in & syncing…', false);
+    try {
+      const type = mode === 'register' ? MESSAGE_TYPES.AUTH_REGISTER : MESSAGE_TYPES.AUTH_LOGIN;
+      const res = await chrome.runtime.sendMessage({ type, payload: { email, password } });
+      if (!res?.ok) {
+        showSyncStatus(res?.error || 'Authentication failed.', true);
+        return;
+      }
+      els.syncPassword.value = '';
+      await reloadVocabularyFromStorage();
+      renderSyncAccount({ signedIn: true, user: res.data.user, stats: res.data.stats });
+      showSyncStatus('✓ Signed in & synced!', false);
+    } catch (err) {
+      showSyncStatus(err?.message || 'Authentication failed.', true);
+    } finally {
+      els.btnSyncLogin.disabled = false;
+      els.btnSyncRegister.disabled = false;
+    }
   }
 
   function downloadFile(content, filename, mimeType) {
@@ -696,6 +789,37 @@
       await refreshCacheButton();
     });
 
+    els.btnSyncLogin.addEventListener('click', () => handleAuthSubmit('login'));
+    els.btnSyncRegister.addEventListener('click', () => handleAuthSubmit('register'));
+    els.btnSyncNow.addEventListener('click', async () => {
+      els.btnSyncNow.disabled = true;
+      showSyncStatus('Syncing…', false);
+      try {
+        const res = await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.SYNC_VOCAB_NOW });
+        if (!res?.ok) {
+          showSyncStatus(res?.error || 'Sync failed.', true);
+        } else {
+          await reloadVocabularyFromStorage();
+          await refreshSyncAccountStatus();
+          showSyncStatus('✓ Synced!', false);
+        }
+      } catch (err) {
+        showSyncStatus(err?.message || 'Sync failed.', true);
+      } finally {
+        els.btnSyncNow.disabled = false;
+      }
+    });
+    els.btnSyncLogout.addEventListener('click', async () => {
+      els.btnSyncLogout.disabled = true;
+      try {
+        await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.AUTH_LOGOUT });
+        renderSyncAccount({ signedIn: false });
+        showSyncStatus('Signed out (local words kept).', false);
+      } finally {
+        els.btnSyncLogout.disabled = false;
+      }
+    });
+
     for (const btn of els.tabButtons) {
       btn.addEventListener('click', () => {
         const targetTab = btn.dataset.tab;
@@ -774,8 +898,9 @@
       syncSettingsUI();
     }
 
-    // Load cache count asynchronously without blocking Popup interaction
+    // Load cache count and sync account status asynchronously without blocking Popup interaction
     refreshCacheButton().catch(() => {});
+    refreshSyncAccountStatus().catch(() => {});
   }
 
   init();

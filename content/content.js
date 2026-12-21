@@ -116,6 +116,7 @@
     sessionAiFallback: false,
     sessionAiFallbackReason: '',
     loadedVideoCacheKey: '',
+    lastSyncedTranscriptSig: '',
     persistCacheTimer: null,
     lastRenderedSourceText: '',
     lastSavedWordsVersion: 0,
@@ -2186,11 +2187,25 @@
       const data = await chrome.storage.local.get(STORAGE_KEYS.VIDEO_CACHE);
       const store = data[STORAGE_KEYS.VIDEO_CACHE];
       const entry = store && typeof store === 'object' ? store[vKey] : null;
-      if (!entry || !entry.map || typeof entry.map !== 'object') return 0;
-
       const stage = isFullAiMode() ? 'ai' : 'free';
+      let mapObj = entry && entry.map && typeof entry.map === 'object' ? entry.map : null;
+
+      // If not cached locally, try pulling from Cloud Sync server (when signed in)
+      if (!mapObj) {
+        const res = await sendMessage(MESSAGE_TYPES.SYNC_PULL_TRANSCRIPT, {
+          videoId,
+          targetLang: state.settings.targetLang || 'vi',
+          stage
+        });
+        if (res?.ok && res.data?.translations && typeof res.data.translations === 'object') {
+          mapObj = res.data.translations;
+        }
+      }
+
+      if (!mapObj) return 0;
+
       let loaded = 0;
-      for (const [srcText, translatedText] of Object.entries(entry.map)) {
+      for (const [srcText, translatedText] of Object.entries(mapObj)) {
         if (srcText && translatedText) {
           setCache(getCacheKey(srcText, stage), translatedText);
           loaded++;
@@ -2266,6 +2281,28 @@
           if (limit === 1) break;
           limit = Math.max(1, Math.floor(limit / 2));
         }
+      }
+
+      // Push synced transcript + translations to Cloud Sync server (no-op if signed out)
+      const isComplete = count >= state.timelineCues.length;
+      const syncBucket = isComplete ? 'full' : String(Math.floor(count / 45));
+      const syncSig = `${vKey}|${syncBucket}`;
+      if (count >= 10 && syncSig !== state.lastSyncedTranscriptSig) {
+        state.lastSyncedTranscriptSig = syncSig;
+        const compactCues = state.timelineCues.map((c) => ({
+          start: c.start,
+          end: c.end,
+          text: c.text
+        }));
+        sendMessage(MESSAGE_TYPES.SYNC_PUSH_TRANSCRIPT, {
+          videoId,
+          sourceLang: state.settings.sourceLang || 'auto',
+          targetLang: state.settings.targetLang || 'vi',
+          providerStage: stage,
+          videoTitle: getCurrentVideoTitle(),
+          cues: compactCues,
+          translations: map
+        }).catch(() => {});
       }
     } catch (err) {
       if (String(err?.message || '').includes('Extension context invalidated')) {

@@ -17,6 +17,7 @@ A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave,
 - **Speaking Score**: Click any word to highlight and practise saying it (double-click to look up meaning), or press 🎤 to speak the whole line and get a word-by-word % score (Chrome, Edge, Safari).
 - **AI Grammar Breakdown**: One click in the word popup explains the sentence's structure, tense and idioms in your language (own Gemini / Claude key).
 - **Mobile Phone Layout (`m.youtube.com`)**: Portrait subtitle strip under the video + landscape fill-screen mode (`⛶` button) with tap-to-lookup dictionary and in-popup `🎤` word practice for iPhone Safari & Firefox Android.
+- **Account Login & Cloud Sync**: Optional Register / Sign In (`dual-subtitle-backend`) to sync your Vocabulary Book (with SRS progress & deletions) and YouTube video transcripts across all your devices.
 
 ## Supported Browsers & Installation
 
