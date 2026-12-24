@@ -64,6 +64,14 @@ const popupHtml = fs.readFileSync(path.join(root, 'popup/popup.html'), 'utf8');
 assert.doesNotMatch(popupHtml, /<script(?![^>]*\bsrc=)[^>]*>/i, 'Inline <script> not allowed in MV3');
 assert.doesNotMatch(popupHtml, /\son[a-z]+\s*=/i, 'Inline event handlers not allowed in MV3');
 
+const popupJs = fs.readFileSync(path.join(root, 'popup/popup.js'), 'utf8');
+const popupIds = [...popupHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
+assert.equal(new Set(popupIds).size, popupIds.length, 'popup ids must be unique');
+for (const [, id] of popupJs.matchAll(/getElementById\('([^']+)'\)/g)) {
+  assert.ok(popupIds.includes(id), `popup.js expects #${id}, missing from popup.html`);
+}
+assert.doesNotMatch(popupHtml, /\sstyle="/, 'popup styles belong in popup.css');
+
 // 6. Unit test shared/text-utils.js
 const textUtils = require(path.join(root, 'shared/text-utils.js'));
 

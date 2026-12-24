@@ -81,9 +81,14 @@
     toggleHideNative: document.getElementById('toggle-hide-native'),
     btnClearCache: document.getElementById('btn-clear-cache'),
     tabButtons: Array.from(document.querySelectorAll('.tab-btn')),
-    panelSettings: document.getElementById('panel-settings'),
-    panelVocab: document.getElementById('panel-vocab'),
-    panelReview: document.getElementById('panel-review'),
+    panels: {
+      words: document.getElementById('panel-words'),
+      review: document.getElementById('panel-review'),
+      settings: document.getElementById('panel-settings')
+    },
+    summaryEngine: document.getElementById('summary-engine'),
+    summarySubtitles: document.getElementById('summary-subtitles'),
+    summaryAccount: document.getElementById('summary-account'),
     vocabCount: document.getElementById('vocab-count'),
     dueCount: document.getElementById('due-count'),
     statTotal: document.getElementById('stat-total'),
@@ -114,6 +119,9 @@
     reviewEmptyDesc: document.getElementById('review-empty-desc'),
     btnPracticeAll: document.getElementById('btn-practice-all')
   };
+
+  const DEFAULT_TAB = 'words';
+  const TAB_KEY_STEPS = { ArrowLeft: -1, ArrowRight: 1 };
 
   const state = {
     settings: { ...DEFAULT_SETTINGS },
@@ -216,6 +224,45 @@
     els.toggleAutopause.checked = Boolean(state.settings.autoPauseOnLookup);
     els.toggleHideNative.checked = Boolean(state.settings.hideNativeCaptions);
     syncProviderPanels();
+    renderGroupSummaries();
+  }
+
+  function getSelectedLabel(selectEl) {
+    return selectEl.selectedOptions[0]?.textContent || '';
+  }
+
+  function renderGroupSummaries() {
+    els.summaryEngine.textContent = getSelectedLabel(els.translationProvider).split(' (')[0];
+    els.summarySubtitles.textContent = getSelectedLabel(els.fontSize);
+  }
+
+  function showTab(tabName) {
+    const activeTab = Object.hasOwn(els.panels, tabName) ? tabName : DEFAULT_TAB;
+    for (const btn of els.tabButtons) {
+      const isActive = btn.dataset.tab === activeTab;
+      btn.classList.toggle('is-active', isActive);
+      btn.setAttribute('aria-selected', String(isActive));
+      btn.tabIndex = isActive ? 0 : -1;
+    }
+    for (const [name, panel] of Object.entries(els.panels)) {
+      panel.hidden = name !== activeTab;
+    }
+    if (activeTab === 'review') startReviewSession(false);
+  }
+
+  function selectTab(tabName) {
+    showTab(tabName);
+    chrome.storage.local.set({ [STORAGE_KEYS.POPUP_TAB]: tabName }).catch(() => {});
+  }
+
+  function moveTabFocus(event) {
+    const step = TAB_KEY_STEPS[event.key];
+    if (!step) return;
+    event.preventDefault();
+    const count = els.tabButtons.length;
+    const nextBtn = els.tabButtons[(els.tabButtons.indexOf(event.currentTarget) + step + count) % count];
+    selectTab(nextBtn.dataset.tab);
+    nextBtn.focus();
   }
 
   async function runProviderTest(provider, apiKey, model, statusEl, buttonEl) {
@@ -249,6 +296,7 @@
 
   async function saveSettings(partial) {
     state.settings = { ...state.settings, ...partial };
+    renderGroupSummaries();
     await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: state.settings });
   }
 
@@ -356,28 +404,31 @@
       speakBtn.className = 'mini-btn';
       speakBtn.textContent = '🔊';
       speakBtn.title = 'Pronounce';
+      speakBtn.setAttribute('aria-label', `${speakBtn.title}: ${item.word}`);
       speakBtn.addEventListener('click', () => speakWord(item.word, item.audioUrl));
 
       const masterBtn = document.createElement('button');
       masterBtn.type = 'button';
-      masterBtn.className = 'mini-btn';
+      masterBtn.className = 'mini-btn is-quiet';
       if (item.mastered) masterBtn.classList.add('is-mastered');
       masterBtn.textContent = item.mastered ? '✓ Mastered' : '✓';
       masterBtn.title = item.mastered ? 'Mark as learning' : 'Mark as mastered';
+      masterBtn.setAttribute('aria-label', `${masterBtn.title}: ${item.word}`);
       masterBtn.addEventListener('click', async () => {
         await toggleMastered(item.id);
       });
 
       const deleteBtn = document.createElement('button');
       deleteBtn.type = 'button';
-      deleteBtn.className = 'mini-btn is-danger';
+      deleteBtn.className = 'mini-btn is-quiet is-danger';
       deleteBtn.textContent = '✕';
       deleteBtn.title = 'Remove word';
+      deleteBtn.setAttribute('aria-label', `${deleteBtn.title}: ${item.word}`);
       deleteBtn.addEventListener('click', async () => {
         await deleteWord(item.id);
       });
 
-      actions.append(speakBtn, masterBtn, deleteBtn);
+      actions.append(deleteBtn, masterBtn, speakBtn);
       top.append(wordWrap, actions);
       card.appendChild(top);
 
@@ -528,6 +579,7 @@
     const signedIn = Boolean(authInfo?.signedIn && authInfo?.user?.email);
     els.syncLoggedOut.hidden = signedIn;
     els.syncLoggedIn.hidden = !signedIn;
+    els.summaryAccount.textContent = signedIn ? authInfo.user.email : 'Signed out';
     if (signedIn) {
       els.syncUserEmail.textContent = authInfo.user.email;
       const w = authInfo.stats?.vocabCount ?? state.vocabulary.length;
@@ -827,20 +879,8 @@
     });
 
     for (const btn of els.tabButtons) {
-      btn.addEventListener('click', () => {
-        const targetTab = btn.dataset.tab;
-        for (const other of els.tabButtons) {
-          const active = other === btn;
-          other.classList.toggle('is-active', active);
-          other.setAttribute('aria-selected', active ? 'true' : 'false');
-        }
-        els.panelSettings.hidden = targetTab !== 'settings';
-        els.panelVocab.hidden = targetTab !== 'vocab';
-        els.panelReview.hidden = targetTab !== 'review';
-        if (targetTab === 'review') {
-          startReviewSession(false);
-        }
-      });
+      btn.addEventListener('click', () => selectTab(btn.dataset.tab));
+      btn.addEventListener('keydown', moveTabFocus);
     }
 
     els.vocabSearch.addEventListener('input', () => {
@@ -890,7 +930,8 @@
     try {
       const data = await chrome.storage.local.get([
         STORAGE_KEYS.SETTINGS,
-        STORAGE_KEYS.VOCABULARY
+        STORAGE_KEYS.VOCABULARY,
+        STORAGE_KEYS.POPUP_TAB
       ]);
       state.settings = { ...DEFAULT_SETTINGS, ...(data[STORAGE_KEYS.SETTINGS] || {}) };
       state.vocabulary = Array.isArray(data[STORAGE_KEYS.VOCABULARY])
@@ -899,9 +940,11 @@
 
       syncSettingsUI();
       renderVocabulary();
+      showTab(data[STORAGE_KEYS.POPUP_TAB]);
     } catch (err) {
       console.warn('[DSL] Popup init load failed:', err);
       syncSettingsUI();
+      showTab(DEFAULT_TAB);
     }
 
     // Load cache count and sync account status asynchronously without blocking Popup interaction

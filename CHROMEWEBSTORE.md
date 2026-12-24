@@ -1,6 +1,6 @@
 # Chrome Web Store Listing — Dual Subtitle Learner for YouTube
 
-> Last Updated: 2026-12-14
+> Last Updated: 2026-12-24
 
 ## Store Listing
 
@@ -29,7 +29,7 @@ How to Use
 4. Click the extension icon in your toolbar to change target language, adjust subtitle font size, or manage and export your saved words.
 
 Privacy
-No account, no API key, and no tracking required. Your settings and saved vocabulary stay stored locally on your device. Only the active subtitle line or clicked word is sent to translation and dictionary services to display meanings.
+No account, no API key, and no tracking required. Your settings and saved vocabulary stay on your device unless you create an optional account to sync words and video transcripts. Caption text and clicked words are sent to translation and dictionary services to display meanings.
 
 Disclaimer: Dual Subtitle Learner for YouTube is an independent tool and is not affiliated with, endorsed by, or sponsored by YouTube or Google.
 
@@ -67,25 +67,26 @@ English
 | `https://api.dictionaryapi.dev/*`, `https://api.datamuse.com/*` | host_permissions | Retrieves English IPA phonetics (CMU Pronouncing Dictionary 134k+ words), audio pronunciation links, and dictionary definitions for subtitles and word lookup. |
 | `https://generativelanguage.googleapis.com/*` | host_permissions | Optional: when the user supplies their own Google Gemini API key and selects Gemini AI mode, translates subtitles and explains clicked words using video context. |
 | `https://api.anthropic.com/*` | host_permissions | Optional: when the user supplies their own Anthropic Claude API key and selects Claude AI mode, translates subtitles and explains clicked words using video context. |
+| `https://cuongcody.online/*` | host_permissions | Optional account sign-in and sync of vocabulary and transcripts, and optional password-protected Cloud AI. |
 | `https://www.youtube.com/*`, `https://m.youtube.com/*` | content_scripts | Reads active YouTube caption text on desktop and mobile video players, renders the dual-subtitle overlay and clickable word lookup card, and adds a quick toggle button to the player controls. |
 
 ## Privacy & Data Use
 
 ### Data Collection
 
-**Does the extension collect user data?** Yes (only ephemeral website caption text/words transmitted to translation and dictionary endpoints when active; nothing is stored on developer servers).
+**Does the extension collect user data?** Yes. Caption text and words are sent to translation and dictionary services. If the user creates an optional account, their email, vocabulary and video transcripts are stored on the developer's server.
 
 | Data Type | Collected? | Transmitted Off-Device? | Purpose | Shared with Third Parties? |
 |-----------|-----------|------------------------|---------|---------------------------|
-| Personally identifiable info | No | No | — | No |
+| Personally identifiable info | Yes (email, optional account only) | Yes (to `cuongcody.online`) | Account sign-in | No |
 | Health info | No | No | — | No |
 | Financial info | No | No | — | No |
-| Authentication info | No | No | — | No |
+| Authentication info | Yes (password, optional account only) | Yes (to `cuongcody.online`) | Account sign-in | No |
 | Personal communications | No | No | — | No |
 | Location | No | No | — | No |
 | Web history | No | No | — | No |
 | User activity | No | No | — | No |
-| Website content | Yes (active caption text & clicked words only) | Yes (to `translate.googleapis.com` and `api.dictionaryapi.dev`) | Real-time subtitle translation and dictionary lookup | Only to the translation and dictionary APIs to fulfill user-requested lookups |
+| Website content | Yes (caption text, video title and ID, clicked words) | Yes (to the services listed above; with an account, also to `cuongcody.online`) | Subtitle translation, dictionary lookup and optional sync | Only to the translation and dictionary APIs to fulfill user-requested lookups |
 
 ### Data Use Certification
 - [x] Data is NOT sold to third parties
@@ -120,6 +121,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 1.10.0 | 2026-12-24 | Redesigned popup: Words, Review and Settings tabs, settings in collapsible groups with their current value, remembers the last tab, and better keyboard and dark-mode support. Privacy policy updated for accounts and sync. | Draft |
 | 1.6.1 | 2026-12-16 | Switched IPA lookup to Datamuse CMU Pronouncing Dictionary (134k+ words, no 429 rate-limit) with timeline batch pre-fetching & startup RAM hydration (4,000-word cache), fixed Windows IPA font rendering, and made Popup Settings open instantaneously on Windows. | Draft |
 | 1.6.0 | 2026-12-16 | Added per-word pronunciation guide above English subtitles (Standard IPA default + Auto/Vietnamese/Simple respelling), persistent LRU video translation cache (40 videos, 0ms instant reload), and automatic Microsoft Translate fallback when Cloud/AI is unavailable (auto-recovers on next video when back on allowed network). | Draft |
 | 1.5.0 | 2026-12-16 | Added password-protected Private Cloud AI option (Claude & Gemini keys kept securely on server with Home-IP allowlist; no API key stored in browser). | Draft |

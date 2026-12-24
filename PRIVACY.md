@@ -1,35 +1,45 @@
 # Privacy Policy for Dual Subtitle Learner for YouTube
 
-Last updated: December 17, 2026
+Last updated: December 24, 2026
 
 ## Overview
 
-Dual Subtitle Learner for YouTube ("the Extension") is designed to display bilingual subtitles on YouTube and help you look up and save vocabulary words. We do not run any backend servers, do not require user accounts, and do not track your browsing activity.
+Dual Subtitle Learner for YouTube ("the Extension") displays bilingual subtitles on YouTube and helps you look up and save vocabulary words. It works without an account. If you choose to create one, your vocabulary and video transcripts sync to our server so you can use them on your other devices. We do not track your browsing activity.
 
 ## What Data Is Processed
 
-1. **User Preferences & Saved Vocabulary (Local Only)**
-   - Your subtitle settings (enabled state, source language, target language, font size, auto-pause preference, native caption visibility).
-   - Words you explicitly save to your vocabulary book, including their translation, phonetic transcription, dictionary definition, example sentence from the video, video title, video ID, and timestamp.
-2. **Active Caption Text & Clicked Words (Ephemeral Transmission)**
-   - When dual subtitles are enabled on a YouTube video, the currently displayed caption text is sent to translate it into your chosen target language.
-   - When you click a word in the subtitle, that word is sent to retrieve its translation, phonetics, and dictionary definitions.
+1. **Preferences and saved vocabulary (stored in your browser)**
+   - Your settings, including the translation engine, subtitle appearance and learning options.
+   - Words you save, with their translation, pronunciation, definition, example sentence, video title, video ID, timestamp and review progress. Looked-up words are saved automatically unless you turn off "Auto-save looked-up words".
+   - Translations of recently watched videos, so they load instantly next time.
+2. **Captions and clicked words (sent to translation services)**
+   - While dual subtitles are on, the video's caption text is sent to the translation engine you selected. This includes lines you have not reached yet, so translations are ready in time.
+   - When you click a word, that word is sent to look up its translation, pronunciation and definition. Its sentence is also sent for translation, or to your AI provider if you use one.
+   - English words in the captions are sent to look up their pronunciation when "Show pronunciation above words" is on.
+3. **Account and sync data (only if you create an account)**
+   - Your email address and password, sent over HTTPS to register and sign in.
+   - Your saved vocabulary, as listed above, and the words you delete.
+   - For videos you watch with dual subtitles: the video ID, video title, caption text and translations.
 
 ## How Data Is Stored
 
-All user preferences and saved vocabulary are stored strictly locally in your browser using Chrome's local storage (`chrome.storage.local`). We do not collect, sync, or store your data on any developer-owned server.
+Without an account, your settings, vocabulary and cached translations stay in your browser's extension storage (`chrome.storage.local`).
+
+With an account, the data in item 3 is also stored on our server at `cuongcody.online`. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings, API keys and Cloud AI password are not synced.
 
 ## Third-Party Services
 
-To provide instant translations and dictionary definitions, the Extension sends only the active subtitle line, recent subtitle context lines, video title, or clicked word to:
-- **Google Translate** (`https://translate.googleapis.com`) — default free subtitle and word translation. See Google's Privacy Policy: https://policies.google.com/privacy
-- **Microsoft Translate** (`https://edge.microsoft.com`, `https://api-edge.cognitive.microsofttranslator.com`) — *optional free translation engine when selected in Settings*.
+To provide translations and definitions, the Extension sends caption text, the video title or clicked words to these services:
+- **Google Translate** (`https://translate.googleapis.com`) — word lookup, and subtitles when you select it or when another engine is unavailable. See Google's Privacy Policy: https://policies.google.com/privacy
+- **Microsoft Translate** (`https://edge.microsoft.com`, `https://api-edge.cognitive.microsofttranslator.com`) — the default subtitle translation engine.
 - **Free Dictionary API** (`https://api.dictionaryapi.dev`) — for English IPA phonetics, audio pronunciation URLs, and definitions.
+- **Datamuse API** (`https://api.datamuse.com`) — for English pronunciation.
 - **Google Gemini API** (`https://generativelanguage.googleapis.com`) — *optional, only if you select Gemini AI and enter your own API key in Settings*, including the sentence you ask to have explained with 🧠 Explain grammar.
 - **Anthropic Claude API** (`https://api.anthropic.com`) — *optional, only if you select Claude AI and enter your own API key in Settings*, including the sentence you ask to have explained with 🧠 Explain grammar.
+- **Private Cloud AI** (`https://cuongcody.online`) — *optional, only if you select a Cloud engine and enter its access password*. Our server passes the captions, video title and looked-up words to Claude or Gemini.
 - **Your browser's speech recognition service** — *only when you press 🎤*. Audio is processed by the browser vendor (Chrome and Edge send it to Google's / Microsoft's speech service; Safari uses Apple's). The Extension only receives the recognized text, uses it to compute the score locally, and does not store it.
 
-Your optional API keys are stored strictly locally in `chrome.storage.local` and are only sent directly to the respective AI provider when you choose that provider. No personal identifiers, browsing history, cookies, or account credentials are collected by the Extension developer.
+Your optional API keys are stored strictly locally in `chrome.storage.local` and are only sent directly to the respective AI provider when you choose that provider. We do not collect your browsing history or cookies.
 
 ## Data Sharing
 
@@ -37,7 +47,9 @@ We do not sell, rent, or share your personal data with third parties for adverti
 
 ## Data Retention and Deletion
 
-Your settings and saved vocabulary remain in your browser until you delete individual words inside the Extension popup, clear extension storage, or uninstall the Extension. You can export your saved vocabulary to CSV at any time from the popup.
+Your settings and saved vocabulary remain in your browser until you delete words in the popup, clear the extension's storage, or uninstall the Extension. "Clear cached video translations" removes cached translations from your browser. You can export your vocabulary at any time.
+
+If you have an account, deleting a word also deletes it from sync. Signing out stops syncing and keeps the words in your browser; it does not delete the data stored on our server.
 
 ## Changes to This Policy
 
@@ -45,4 +57,4 @@ If our data practices change in future versions, we will update this Privacy Pol
 
 ## Contact
 
-If you have questions about this Privacy Policy, please contact: `<your-email@example.com>` (or open an issue at `https://github.com/cuongcody/dual-subtitle-learner/issues`).
+If you have questions about this Privacy Policy, please open an issue at https://github.com/cuongcody/dual-subtitle-learner/issues.

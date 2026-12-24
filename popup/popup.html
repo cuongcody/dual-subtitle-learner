@@ -13,243 +13,33 @@
       <img src="../icons/icon-48.png" alt="" width="28" height="28" class="brand-icon" />
       <div>
         <h1 class="brand-title">Dual Subtitle</h1>
-        <p class="brand-sub">YouTube Bilingual &amp; Vocab</p>
+        <p class="brand-sub">Learn from YouTube</p>
       </div>
     </div>
-    <label class="switch" title="Toggle dual subtitles">
-      <input type="checkbox" id="toggle-enabled" />
-      <span class="slider"></span>
+    <label class="subtitle-switch">
+      <span>Subtitles</span>
+      <span class="switch">
+        <input type="checkbox" id="toggle-enabled" />
+        <span class="slider"></span>
+      </span>
     </label>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Sections">
-    <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-tab="settings">
-      Settings
+    <button type="button" id="tab-words" class="tab-btn is-active" role="tab" aria-selected="true" aria-controls="panel-words" data-tab="words">
+      Words <span id="vocab-count" class="badge">0</span>
     </button>
-    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="vocab">
-      Vocab <span id="vocab-count" class="badge">0</span>
-    </button>
-    <button type="button" class="tab-btn" role="tab" aria-selected="false" data-tab="review">
+    <button type="button" id="tab-review" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-review" data-tab="review" tabindex="-1">
       Review <span id="due-count" class="badge">0</span>
+    </button>
+    <button type="button" id="tab-settings" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-settings" data-tab="settings" tabindex="-1">
+      Settings
     </button>
   </nav>
 
   <main class="content">
-    <!-- Settings Tab -->
-    <section id="panel-settings" class="panel" role="tabpanel">
-      <div id="sync-account-card" class="ai-config-card" style="margin-bottom:12px;">
-        <div id="sync-logged-out">
-          <div class="field" style="margin-bottom:8px;">
-            <label for="sync-email">Cloud Account Sync (Words &amp; Transcripts)</label>
-            <input type="email" id="sync-email" placeholder="Email address" autocomplete="email" style="margin-bottom:6px;" />
-            <input type="password" id="sync-password" placeholder="Password (min 8 chars)" autocomplete="current-password" />
-          </div>
-          <div class="key-row" style="gap:6px;">
-            <button type="button" id="btn-sync-login" class="btn-secondary" style="flex:1;">Sign In</button>
-            <button type="button" id="btn-sync-register" class="btn-secondary" style="flex:1;">Register</button>
-          </div>
-        </div>
-
-        <div id="sync-logged-in" hidden>
-          <div class="field" style="margin-bottom:6px;">
-            <label>Cloud Sync Active</label>
-            <div id="sync-user-email" style="font-size:12.5px;font-weight:600;word-break:break-all;"></div>
-            <div id="sync-user-stats" style="font-size:11.5px;color:var(--text-muted);margin-top:2px;"></div>
-          </div>
-          <div class="key-row" style="gap:6px;">
-            <button type="button" id="btn-sync-now" class="btn-secondary" style="flex:1;">Sync Now</button>
-            <button type="button" id="btn-sync-logout" class="btn-secondary">Sign Out</button>
-          </div>
-        </div>
-
-        <p id="sync-status" class="test-status" hidden></p>
-      </div>
-
-      <div class="field">
-        <label for="target-lang">Target language (2nd subtitle)</label>
-        <select id="target-lang"></select>
-      </div>
-
-      <div class="field">
-        <label for="source-lang">Source subtitle language</label>
-        <select id="source-lang"></select>
-      </div>
-
-      <div class="field">
-        <label for="translation-provider">Translation engine</label>
-        <select id="translation-provider"></select>
-      </div>
-
-      <div id="free-config-chrome-ai" class="ai-config-card" hidden>
-        <div class="field">
-          <label>Chrome Built-in Translator (100% Offline, Free)</label>
-          <div class="key-row">
-            <span id="chrome-ai-note" class="test-status" style="margin:0;color:var(--text-muted);flex:1;">
-              Runs locally on Chrome 138+ without API keys. Falls back to Google Translate if unavailable.
-            </span>
-            <button type="button" id="btn-test-chrome-ai" class="btn-secondary">Test</button>
-          </div>
-        </div>
-        <p id="chrome-ai-test-status" class="test-status" hidden></p>
-      </div>
-
-      <div id="ai-scope-wrap" class="field" hidden>
-        <label for="ai-scope">AI usage scope</label>
-        <select id="ai-scope"></select>
-      </div>
-
-      <div id="ai-config-vps" class="ai-config-card" hidden>
-        <div class="field">
-          <label for="vps-model" id="vps-model-label">Model</label>
-          <select id="vps-model"></select>
-        </div>
-        <div class="field">
-          <label for="vps-password">Access Password</label>
-          <div class="key-row">
-            <input type="password" id="vps-password" placeholder="Enter access password…" autocomplete="off" />
-            <button type="button" id="btn-test-vps" class="btn-secondary">Test</button>
-          </div>
-        </div>
-        <p id="vps-test-status" class="test-status" hidden></p>
-      </div>
-
-      <div id="ai-config-gemini" class="ai-config-card" hidden>
-        <div class="field">
-          <label for="gemini-model">Gemini model</label>
-          <select id="gemini-model"></select>
-        </div>
-        <div id="gemini-custom-model-wrap" class="field" hidden>
-          <label for="gemini-custom-model">Custom Gemini model ID</label>
-          <input type="text" id="gemini-custom-model" placeholder="e.g. gemini-3.8-flash" autocomplete="off" />
-        </div>
-        <div class="field">
-          <label for="gemini-api-key">Gemini API Key (Google AI Studio)</label>
-          <div class="key-row">
-            <input type="password" id="gemini-api-key" placeholder="AIza..." autocomplete="off" />
-            <button type="button" id="btn-test-gemini" class="btn-secondary">Test</button>
-          </div>
-        </div>
-        <p id="gemini-test-status" class="test-status" hidden></p>
-      </div>
-
-      <div id="ai-config-claude" class="ai-config-card" hidden>
-        <div class="field">
-          <label for="claude-model">Claude model</label>
-          <select id="claude-model"></select>
-        </div>
-        <div id="claude-custom-model-wrap" class="field" hidden>
-          <label for="claude-custom-model">Custom Claude model ID</label>
-          <input type="text" id="claude-custom-model" placeholder="e.g. claude-sonnet-5-5" autocomplete="off" />
-        </div>
-        <div class="field">
-          <label for="claude-api-key">Claude API Key (Anthropic Console)</label>
-          <div class="key-row">
-            <input type="password" id="claude-api-key" placeholder="sk-ant-..." autocomplete="off" />
-            <button type="button" id="btn-test-claude" class="btn-secondary">Test</button>
-          </div>
-        </div>
-        <p id="claude-test-status" class="test-status" hidden></p>
-      </div>
-
-      <div class="field">
-        <label for="font-size">Subtitle font size</label>
-        <select id="font-size">
-          <option value="small">Small</option>
-          <option value="medium">Medium</option>
-          <option value="large">Large</option>
-        </select>
-      </div>
-
-      <details class="appearance-card">
-        <summary>Subtitle colors &amp; background opacity</summary>
-        <div class="color-grid">
-          <label class="color-item">
-            <span>Source text</span>
-            <input type="color" id="color-source" />
-          </label>
-          <label class="color-item">
-            <span>Translation</span>
-            <input type="color" id="color-target" />
-          </label>
-          <label class="color-item">
-            <span>Karaoke active</span>
-            <input type="color" id="color-highlight" />
-          </label>
-          <label class="color-item">
-            <span>Background</span>
-            <input type="color" id="color-bg" />
-          </label>
-        </div>
-        <div class="opacity-row">
-          <label for="bg-opacity">Background opacity: <strong id="bg-opacity-val">86%</strong></label>
-          <input type="range" id="bg-opacity" min="0" max="100" step="2" />
-        </div>
-        <button type="button" id="btn-reset-colors" class="btn-secondary full-width">Reset Default Colors</button>
-      </details>
-
-      <div class="toggle-list">
-        <label class="toggle-row">
-          <span>Show translated subtitle line</span>
-          <input type="checkbox" id="toggle-show-translation" />
-        </label>
-        <label class="toggle-row">
-          <span>Auto-save looked-up words to Vocab</span>
-          <input type="checkbox" id="toggle-autosave" />
-        </label>
-        <label class="toggle-row">
-          <span>Show pronunciation above words</span>
-          <input type="checkbox" id="toggle-phonetics" />
-        </label>
-        <div id="phonetic-style-wrap" class="field" style="margin:2px 0 4px;">
-          <label for="phonetic-style">Pronunciation style</label>
-          <select id="phonetic-style"></select>
-        </div>
-        <label class="toggle-row">
-          <span>Karaoke highlight (sync with speech)</span>
-          <input type="checkbox" id="toggle-karaoke" />
-        </label>
-        <label class="toggle-row">
-          <span>Blur translation (hover or press V)</span>
-          <input type="checkbox" id="toggle-blur" />
-        </label>
-        <label class="toggle-row">
-          <span>Shadowing: auto-pause after each line</span>
-          <input type="checkbox" id="toggle-shadowing" />
-        </label>
-        <label class="toggle-row">
-          <span>Auto-pause video on word lookup</span>
-          <input type="checkbox" id="toggle-autopause" />
-        </label>
-        <label class="toggle-row">
-          <span>Hide YouTube native captions</span>
-          <input type="checkbox" id="toggle-hide-native" />
-        </label>
-      </div>
-
-      <div class="field" style="margin-bottom:12px;">
-        <button type="button" id="btn-clear-cache" class="btn-secondary full-width" style="padding:7px 10px;">
-          Clear cached video translations (0)
-        </button>
-      </div>
-
-      <div class="guide-card">
-        <h2>Shortcuts &amp; Tips</h2>
-        <ul>
-          <li><strong>A / S / D</strong>: Previous / Repeat / Next subtitle line</li>
-          <li><strong>R</strong>: Loop the current line (hover the subtitles for 🔁 loop &amp; 1× / 0.75× / 0.5× speed)</li>
-          <li><strong>Click word</strong>: Highlight &amp; practise speaking that word (Chrome, Edge &amp; Safari)</li>
-          <li><strong>Double-click word</strong>: Look up meaning, IPA &amp; save to Vocabulary</li>
-          <li><strong>🎤</strong> (hover subtitles): say the whole line and get a word-by-word score — Chrome, Edge &amp; Safari</li>
-          <li><strong>🧠 Explain grammar</strong> (word popup): AI breakdown of the sentence — needs your own Gemini or Claude key</li>
-          <li><strong>V</strong>: Reveal blurred translation line</li>
-          <li><strong>Shift + Click</strong> or drag-select: Look up full phrases &amp; idioms</li>
-          <li><strong>Drag ⋮⋮</strong> on subtitle box to reposition (double-click to reset)</li>
-        </ul>
-      </div>
-    </section>
-
-    <!-- Vocabulary Tab -->
-    <section id="panel-vocab" class="panel" role="tabpanel" hidden>
+    <!-- Words Tab -->
+    <section id="panel-words" class="panel" role="tabpanel" aria-labelledby="tab-words" hidden>
       <div class="stats-bar">
         <div class="stat-chip"><strong id="stat-total">0</strong> Saved</div>
         <div class="stat-chip"><strong id="stat-today">0</strong> Today</div>
@@ -260,7 +50,7 @@
         <input
           type="search"
           id="vocab-search"
-          placeholder="Search words, meanings, sentences…"
+          placeholder="Search your words…"
           aria-label="Search vocabulary"
         />
         <button type="button" id="btn-export-csv" class="btn-secondary" title="Export CSV">CSV</button>
@@ -283,7 +73,7 @@
     </section>
 
     <!-- Flashcard Review Tab -->
-    <section id="panel-review" class="panel" role="tabpanel" hidden>
+    <section id="panel-review" class="panel" role="tabpanel" aria-labelledby="tab-review" hidden>
       <div id="review-card-wrap" class="review-card" hidden>
         <div class="review-meta">
           <span id="review-progress">1 / 1</span>
@@ -317,6 +107,236 @@
           No words due for review right now. Watch a YouTube video and click words to build your deck.
         </p>
         <button type="button" id="btn-practice-all" class="btn-secondary" hidden>Practice All Words</button>
+      </div>
+    </section>
+
+    <!-- Settings Tab -->
+    <section id="panel-settings" class="panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+      <div class="language-row">
+        <div class="field">
+          <label for="source-lang">I'm learning</label>
+          <select id="source-lang"></select>
+        </div>
+        <div class="field">
+          <label for="target-lang">Translate to</label>
+          <select id="target-lang"></select>
+        </div>
+      </div>
+
+      <div class="settings-groups">
+        <details class="settings-group" id="group-engine">
+          <summary><span>Translation engine</span><span id="summary-engine" class="group-value"></span></summary>
+          <div class="group-body">
+            <div class="field">
+              <label for="translation-provider">Engine</label>
+              <select id="translation-provider"></select>
+            </div>
+
+            <div id="free-config-chrome-ai" class="ai-config-card" hidden>
+              <div class="field">
+                <div class="field-label">Chrome Built-in Translator (100% Offline, Free)</div>
+                <div class="key-row">
+                  <span id="chrome-ai-note" class="field-note is-grow">
+                    Runs locally on Chrome 138+ without API keys. Falls back to Google Translate if unavailable.
+                  </span>
+                  <button type="button" id="btn-test-chrome-ai" class="btn-secondary">Test</button>
+                </div>
+              </div>
+              <p id="chrome-ai-test-status" class="test-status" hidden></p>
+            </div>
+
+            <div id="ai-scope-wrap" class="field" hidden>
+              <label for="ai-scope">AI usage scope</label>
+              <select id="ai-scope"></select>
+            </div>
+
+            <div id="ai-config-vps" class="ai-config-card" hidden>
+              <div class="field">
+                <label for="vps-model" id="vps-model-label">Model</label>
+                <select id="vps-model"></select>
+              </div>
+              <div class="field">
+                <label for="vps-password">Access Password</label>
+                <div class="key-row">
+                  <input type="password" id="vps-password" placeholder="Enter access password…" autocomplete="off" />
+                  <button type="button" id="btn-test-vps" class="btn-secondary">Test</button>
+                </div>
+              </div>
+              <p id="vps-test-status" class="test-status" hidden></p>
+            </div>
+
+            <div id="ai-config-gemini" class="ai-config-card" hidden>
+              <div class="field">
+                <label for="gemini-model">Gemini model</label>
+                <select id="gemini-model"></select>
+              </div>
+              <div id="gemini-custom-model-wrap" class="field" hidden>
+                <label for="gemini-custom-model">Custom Gemini model ID</label>
+                <input type="text" id="gemini-custom-model" placeholder="e.g. gemini-3.8-flash" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="gemini-api-key">Gemini API Key (Google AI Studio)</label>
+                <div class="key-row">
+                  <input type="password" id="gemini-api-key" placeholder="AIza..." autocomplete="off" />
+                  <button type="button" id="btn-test-gemini" class="btn-secondary">Test</button>
+                </div>
+              </div>
+              <p id="gemini-test-status" class="test-status" hidden></p>
+            </div>
+
+            <div id="ai-config-claude" class="ai-config-card" hidden>
+              <div class="field">
+                <label for="claude-model">Claude model</label>
+                <select id="claude-model"></select>
+              </div>
+              <div id="claude-custom-model-wrap" class="field" hidden>
+                <label for="claude-custom-model">Custom Claude model ID</label>
+                <input type="text" id="claude-custom-model" placeholder="e.g. claude-sonnet-5-5" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="claude-api-key">Claude API Key (Anthropic Console)</label>
+                <div class="key-row">
+                  <input type="password" id="claude-api-key" placeholder="sk-ant-..." autocomplete="off" />
+                  <button type="button" id="btn-test-claude" class="btn-secondary">Test</button>
+                </div>
+              </div>
+              <p id="claude-test-status" class="test-status" hidden></p>
+            </div>
+
+            <button type="button" id="btn-clear-cache" class="btn-secondary full-width">
+              Clear cached video translations (0)
+            </button>
+          </div>
+        </details>
+        <details class="settings-group" id="group-subtitles">
+          <summary><span>Subtitles</span><span id="summary-subtitles" class="group-value"></span></summary>
+          <div class="group-body">
+            <div class="field">
+              <label for="font-size">Font size</label>
+              <select id="font-size">
+                <option value="small">Small</option>
+                <option value="medium">Medium</option>
+                <option value="large">Large</option>
+              </select>
+            </div>
+
+            <div class="color-grid">
+              <label class="color-item">
+                <span>Source text</span>
+                <input type="color" id="color-source" />
+              </label>
+              <label class="color-item">
+                <span>Translation</span>
+                <input type="color" id="color-target" />
+              </label>
+              <label class="color-item">
+                <span>Karaoke active</span>
+                <input type="color" id="color-highlight" />
+              </label>
+              <label class="color-item">
+                <span>Background</span>
+                <input type="color" id="color-bg" />
+              </label>
+            </div>
+            <div class="opacity-row">
+              <label for="bg-opacity">Background opacity: <strong id="bg-opacity-val">86%</strong></label>
+              <input type="range" id="bg-opacity" min="0" max="100" step="2" />
+            </div>
+            <button type="button" id="btn-reset-colors" class="btn-secondary full-width">Reset Default Colors</button>
+
+            <div class="toggle-list">
+              <label class="toggle-row">
+                <span>Show translated line</span>
+                <input type="checkbox" id="toggle-show-translation" />
+              </label>
+              <label class="toggle-row">
+                <span>Show pronunciation above words</span>
+                <input type="checkbox" id="toggle-phonetics" />
+              </label>
+              <div id="phonetic-style-wrap" class="field">
+                <label for="phonetic-style">Pronunciation style</label>
+                <select id="phonetic-style"></select>
+              </div>
+              <label class="toggle-row">
+                <span>Highlight words as they are spoken</span>
+                <input type="checkbox" id="toggle-karaoke" />
+              </label>
+              <label class="toggle-row">
+                <span>Blur translation (hover or press V)</span>
+                <input type="checkbox" id="toggle-blur" />
+              </label>
+              <label class="toggle-row">
+                <span>Hide YouTube native captions</span>
+                <input type="checkbox" id="toggle-hide-native" />
+              </label>
+            </div>
+          </div>
+        </details>
+        <details class="settings-group" id="group-learning">
+          <summary><span>Learning</span></summary>
+          <div class="group-body">
+            <div class="toggle-list">
+              <label class="toggle-row">
+                <span>Auto-save looked-up words</span>
+                <input type="checkbox" id="toggle-autosave" />
+              </label>
+              <label class="toggle-row">
+                <span>Pause video on word lookup</span>
+                <input type="checkbox" id="toggle-autopause" />
+              </label>
+              <label class="toggle-row">
+                <span>Shadowing: pause after each line</span>
+                <input type="checkbox" id="toggle-shadowing" />
+              </label>
+            </div>
+          </div>
+        </details>
+        <details class="settings-group" id="group-account">
+          <summary><span>Account &amp; sync</span><span id="summary-account" class="group-value"></span></summary>
+          <div class="group-body">
+            <div id="sync-logged-out">
+              <div class="field">
+                <label for="sync-email">Sync your words and transcripts across devices</label>
+                <input type="email" id="sync-email" placeholder="Email address" autocomplete="email" />
+                <input type="password" id="sync-password" aria-label="Password" placeholder="Password (min 8 chars)" autocomplete="current-password" />
+              </div>
+              <div class="key-row">
+                <button type="button" id="btn-sync-login" class="btn-secondary is-grow">Sign In</button>
+                <button type="button" id="btn-sync-register" class="btn-secondary is-grow">Register</button>
+              </div>
+            </div>
+
+            <div id="sync-logged-in" hidden>
+              <div class="field">
+                <div class="field-label">Signed in as</div>
+                <div id="sync-user-email" class="sync-email"></div>
+                <div id="sync-user-stats" class="sync-stats"></div>
+              </div>
+              <div class="key-row">
+                <button type="button" id="btn-sync-now" class="btn-secondary is-grow">Sync Now</button>
+                <button type="button" id="btn-sync-logout" class="btn-secondary">Sign Out</button>
+              </div>
+            </div>
+
+            <p id="sync-status" class="test-status" hidden></p>
+          </div>
+        </details>
+        <details class="settings-group" id="group-help">
+          <summary><span>Shortcuts &amp; help</span></summary>
+          <div class="group-body">
+            <ul class="help-list">
+              <li><strong>A / S / D</strong>: Previous / Repeat / Next subtitle line</li>
+              <li><strong>R</strong>: Loop the current line (hover the subtitles for 🔁 loop &amp; 1× / 0.75× / 0.5× speed)</li>
+              <li><strong>Click word</strong>: Highlight &amp; practise speaking that word (Chrome, Edge &amp; Safari)</li>
+              <li><strong>Double-click word</strong>: Look up meaning, IPA &amp; save to Vocabulary</li>
+              <li><strong>🎤</strong> (hover subtitles): say the whole line and get a word-by-word score — Chrome, Edge &amp; Safari</li>
+              <li><strong>🧠 Explain grammar</strong> (word popup): AI breakdown of the sentence — needs your own Gemini or Claude key</li>
+              <li><strong>V</strong>: Reveal blurred translation line</li>
+              <li><strong>Shift + Click</strong> or drag-select: Look up full phrases &amp; idioms</li>
+              <li><strong>Drag ⋮⋮</strong> on subtitle box to reposition (double-click to reset)</li>
+            </ul>
+          </div>
+        </details>
       </div>
     </section>
   </main>

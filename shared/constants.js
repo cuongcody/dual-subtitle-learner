@@ -114,7 +114,8 @@
     IPA_CACHE: 'dsl_ipa_cache',
     VIDEO_CACHE: 'dsl_video_cache',
     SYNC_AUTH: 'dsl_sync_auth',
-    SYNC_TOMBSTONES: 'dsl_sync_tombstones'
+    SYNC_TOMBSTONES: 'dsl_sync_tombstones',
+    POPUP_TAB: 'dsl_popup_tab'
   };
 
   const MESSAGE_TYPES = {
