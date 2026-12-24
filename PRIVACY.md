@@ -4,7 +4,7 @@ Last updated: December 24, 2026
 
 ## Overview
 
-Watchword CC ("the Extension", formerly Dual Subtitle Learner for YouTube) displays bilingual subtitles on YouTube and helps you look up and save vocabulary words. It works without an account. If you choose to create one, your vocabulary and video transcripts sync to our server so you can use them on your other devices. We do not track your browsing activity.
+Watchword CC ("the Extension", formerly Dual Subtitle Learner for YouTube) displays bilingual subtitles on YouTube and helps you look up and save vocabulary words. It works without an account. If you choose to create one, your vocabulary and video transcripts sync to a Watchword CC server so you can use them on your other devices. We do not track your browsing activity.
 
 ## What Data Is Processed
 
@@ -25,7 +25,8 @@ Watchword CC ("the Extension", formerly Dual Subtitle Learner for YouTube) displ
    - "Check my writing" reads the text box you are typing in and checks it inside your browser. The text is never sent anywhere or stored. Password, search and other single-line fields are never read.
    - "Highlight my saved words" compares the text on the page with your vocabulary inside your browser. When you double-click a word, only that word is sent to the dictionary and translation services. Because of how browsers draw highlights, a website you visit could detect which words on its own page are highlighted.
    - If you press "Save to vocabulary", the word and the sentence around it are saved, and synced if you have an account. Nothing is saved automatically on other websites.
-5. **Account and sync data (only if you create an account)**
+5. **Account and sync data (only if you enter a server address and create an account)**
+   - The Extension has no server built in. You enter the address yourself, and it is stored only in your browser.
    - Your email address and password, sent over HTTPS to register and sign in.
    - Your saved vocabulary, as listed above, and the words you delete.
    - For videos you watch with dual subtitles: the video ID, video title, caption text and translations.
@@ -34,7 +35,7 @@ Watchword CC ("the Extension", formerly Dual Subtitle Learner for YouTube) displ
 
 Without an account, your settings, vocabulary and cached translations stay in your browser's extension storage (`chrome.storage.local`).
 
-With an account, the data in item 5 is also stored on our server at `cuongcody.online`. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings, API keys and Cloud AI password are not synced.
+With an account, the data in item 5 is also stored on the server you connected to. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings, API keys and Cloud AI password are not synced.
 
 ## Third-Party Services
 
@@ -46,7 +47,7 @@ To provide translations and definitions, the Extension sends caption text, the v
 - **Datamuse API** (`https://api.datamuse.com`) — for English pronunciation.
 - **Google Gemini API** (`https://generativelanguage.googleapis.com`) — *optional, only if you select Gemini and enter your own API key*, including text you check with Gemini in the Write tab and sentences you ask to have explained with 🧠 Explain grammar.
 - **Anthropic Claude API** (`https://api.anthropic.com`) — *optional, only if you select Claude and enter your own API key*, including text you check with Claude in the Write tab and sentences you ask to have explained with 🧠 Explain grammar.
-- **Private Cloud AI** (`https://cuongcody.online`) — *optional, only if you select a Cloud engine and enter its access password*. Our server passes the captions, video title and looked-up words to Claude or Gemini.
+- **The Watchword CC server you connect to** — *optional*. With a Cloud engine and its access password, the server passes the captions, video title and looked-up words to Claude or Gemini.
 - **Your browser's speech recognition service** — *only when you press 🎤*. Audio is processed by the browser vendor (Chrome and Edge send it to Google's / Microsoft's speech service; Safari uses Apple's). The Extension only receives the recognized text, uses it to compute the score locally, and does not store it.
 
 Your optional API keys are stored strictly locally in `chrome.storage.local` and are only sent directly to the respective AI provider when you choose that provider. We do not collect your browsing history or cookies.
@@ -59,7 +60,7 @@ We do not sell, rent, or share your personal data with third parties for adverti
 
 Your settings and saved vocabulary remain in your browser until you delete words in the popup, clear the extension's storage, or uninstall the Extension. "Clear cached video translations" removes cached translations from your browser. You can export your vocabulary at any time.
 
-If you have an account, deleting a word also deletes it from sync. Signing out stops syncing and keeps the words in your browser; it does not delete the data stored on our server.
+If you have an account, deleting a word also deletes it from sync. Signing out stops syncing and keeps the words in your browser; it does not delete the data stored on the server.
 
 ## Changes to This Policy
 

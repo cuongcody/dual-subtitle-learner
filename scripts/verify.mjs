@@ -93,6 +93,10 @@ assert.equal(new Set(popupIds).size, popupIds.length, 'popup ids must be unique'
 for (const [, id] of popupJs.matchAll(/getElementById\('([^']+)'\)/g)) {
   assert.ok(popupIds.includes(id), `popup scripts expect #${id}, missing from popup.html`);
 }
+for (const rel of ['manifest.json', 'background/service-worker.js', 'shared/constants.js', 'popup/popup.js', 'content/content.js']) {
+  const source = fs.readFileSync(path.join(root, rel), 'utf8');
+  assert.doesNotMatch(source, /https:\/\/[^'"`]*\/dual-subtitle-(studio|backend)/, `${rel} must not contain a server address`);
+}
 assert.doesNotMatch(popupHtml, /\sstyle="/, 'popup styles belong in popup.css');
 
 // 6. Unit test shared/text-utils.js
@@ -334,7 +338,7 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint =
   };
   vm.createContext(context);
   const swSource = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
-  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, mergeVocabularyLists, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
+  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, mergeVocabularyLists, migrateServerUrl, getSettings, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
   context.__sw.sendFrom = (url, type, payload) =>
     new Promise((resolve) => context.__onMessage({ type, payload }, { url }, resolve));
   return context.__sw;
@@ -541,6 +545,27 @@ const wordsForJapanese = (await swSave.sendFrom('https://news.example/', 'DSL_GE
 assert.deepEqual([[...wordsForJapanese.words], [...wordsForJapanese.savedWords]], [['run'], []], 'saved per target language');
 const resaved = (await swSave.sendFrom(popupUrl, 'DSL_SAVE_WORD', { word: 'run', targetLang: 'vi', contextSentence: 'New' })).data.saved;
 assert.deepEqual([resaved.videoId, resaved.timestamp, resaved.srsLevel, resaved.contextSentence], ['abc', 9, 2, 'New']);
+
+// 13e. Service worker: the server address comes from the user, and nothing is sent without one
+const serverRequests = [];
+const loadWithServer = (settings) => loadServiceWorker({
+  settings,
+  fetchImpl: async (url) => {
+    serverRequests.push(String(url));
+    return { ok: true, status: 200, json: async () => ({ ok: true, token: 't', user: {}, data: { sample: 's' } }) };
+  }
+});
+const signIn = (settings) => loadWithServer(settings).sendFrom(popupUrl, 'DSL_AUTH_LOGIN', { email: 'a', password: 'b' });
+assert.match((await signIn({})).error, /server address/);
+assert.match((await signIn({ serverUrl: 'http://plain.example' })).error, /https/);
+assert.equal(serverRequests.length, 0);
+assert.equal((await signIn({ serverUrl: 'https://my.example' })).ok, true);
+assert.ok(serverRequests.length > 0 && serverRequests.every((url) => url.startsWith('https://my.example/dual-subtitle-backend/api/')));
+const oldSettings = { vpsBaseUrl: 'https://old.example/dual-subtitle-studio', vpsPassword: 'p', targetLang: 'vi' };
+const migrated = loadWithServer(oldSettings);
+await migrated.migrateServerUrl();
+assert.deepEqual({ ...(await migrated.getSettings()) }.serverUrl, 'https://old.example', 'updating keeps the server people already use');
+assert.equal((await migrated.getSettings()).vpsPassword, 'p');
 
 // 14. Service worker: first-login migration helpers
 assert.deepEqual({ ...swGrammar.parseLegacyVideoCacheKey('UF8uR6Z6KLc|microsoft|vi') }, {

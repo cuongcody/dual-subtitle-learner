@@ -110,7 +110,7 @@ assert.doesNotMatch(popupHtml, /\sstyle="/, 'popup styles belong in popup.css');
 
 ### Task 5: Privacy policy and release
 
-- [ ] Update `PRIVACY.md` to match v1.9.x: optional account, what syncs to `cuongcody.online` (email, vocabulary, cached transcripts), and password-protected Cloud AI. Microsoft is the default engine, not Google. Replace the `<your-email@example.com>` placeholder with an address **the owner supplies**. Ask how account deletion works before writing that part.
+- [ ] Update `PRIVACY.md` to match v1.9.x: optional account, what syncs to the sync server (email, vocabulary, cached transcripts), and password-protected Cloud AI. Microsoft is the default engine, not Google. Replace the `<your-email@example.com>` placeholder with an address **the owner supplies**. Ask how account deletion works before writing that part.
 - [ ] Bump the version to 1.10.0 and run `node scripts/build-browsers.mjs`.
 - [ ] Commit: `feat: redesign popup with grouped settings`
 

@@ -71,26 +71,25 @@ English
 | `https://api.dictionaryapi.dev/*`, `https://api.datamuse.com/*` | host_permissions | Retrieves English IPA phonetics (CMU Pronouncing Dictionary 134k+ words), audio pronunciation links, and dictionary definitions for subtitles and word lookup. |
 | `https://generativelanguage.googleapis.com/*` | host_permissions | Optional: when the user supplies their own Google Gemini API key and selects Gemini AI mode, translates subtitles and explains clicked words using video context. |
 | `https://api.anthropic.com/*` | host_permissions | Optional: when the user supplies their own Anthropic Claude API key and selects Claude AI mode, translates subtitles and explains clicked words using video context. |
-| `https://cuongcody.online/*` | host_permissions | Optional account sign-in and sync of vocabulary and transcripts, and optional password-protected Cloud AI. |
 | `https://www.youtube.com/*`, `https://m.youtube.com/*` | content_scripts | Reads active YouTube caption text on desktop and mobile video players, renders the dual-subtitle overlay and clickable word lookup card, and adds a quick toggle button to the player controls. |
 
 ## Privacy & Data Use
 
 ### Data Collection
 
-**Does the extension collect user data?** Yes. Caption text and words are sent to translation and dictionary services. Text the user checks in the Write tab is sent to LanguageTool, or to the user's chosen AI. If the user creates an optional account, their email, vocabulary and video transcripts are stored on the developer's server.
+**Does the extension collect user data?** Yes. Caption text and words are sent to translation and dictionary services. Text the user checks in the Write tab is sent to LanguageTool, or to the user's chosen AI. If the user creates an optional account, their email, vocabulary and video transcripts are stored on the server whose address they enter.
 
 | Data Type | Collected? | Transmitted Off-Device? | Purpose | Shared with Third Parties? |
 |-----------|-----------|------------------------|---------|---------------------------|
-| Personally identifiable info | Yes (email, optional account only) | Yes (to `cuongcody.online`) | Account sign-in | No |
+| Personally identifiable info | Yes (email, optional account only) | Yes (to the server the user connects to) | Account sign-in | No |
 | Health info | No | No | — | No |
 | Financial info | No | No | — | No |
-| Authentication info | Yes (password, optional account only) | Yes (to `cuongcody.online`) | Account sign-in | No |
+| Authentication info | Yes (password, optional account only) | Yes (to the server the user connects to) | Account sign-in | No |
 | Personal communications | No | No | — | No |
 | Location | No | No | — | No |
 | Web history | No | No | — | No |
 | User activity | No | No | — | No |
-| Website content | Yes (caption text, video title and ID, clicked words) | Yes (to the services listed above; with an account, also to `cuongcody.online`) | Subtitle translation, dictionary lookup and optional sync | Only to the translation and dictionary APIs to fulfill user-requested lookups |
+| Website content | Yes (caption text, video title and ID, clicked words) | Yes (to the services listed above; with an account, also to the server the user connects to) | Subtitle translation, dictionary lookup and optional sync | Only to the translation and dictionary APIs to fulfill user-requested lookups |
 
 ### Data Use Certification
 - [x] Data is NOT sold to third parties
@@ -125,6 +124,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 2.2.0 | 2026-12-24 | No server is built in any more: sync and Cloud AI use the server address the user enters in Settings. One less site permission. Privacy policy updated. | Draft |
 | 2.1.0 | 2026-12-24 | Write tab: rewrite a sentence for chosen IELTS bands (5.5 to 8.0) with your own Claude / Gemini key, and edit any version. New AI keys section in Settings; the Write tab shows only the checkers that are set up. | Draft |
 | 2.0.0 | 2026-12-24 | New name and logo: Watchword CC (formerly Dual Subtitle Learner). Redesigned popup with grouped settings. New Write tab: fixes grammar and spelling, explains the changes and translates, with a free English check (offline checker plus LanguageTool) or your own Claude / Gemini key for any language and formal, casual and clearer versions. Optional tools for other websites, off by default: on-device writing checker, saved-word highlights and double-click lookup. Privacy policy updated. | Draft |
 | 1.6.1 | 2026-12-16 | Switched IPA lookup to Datamuse CMU Pronouncing Dictionary (134k+ words, no 429 rate-limit) with timeline batch pre-fetching & startup RAM hydration (4,000-word cache), fixed Windows IPA font rendering, and made Popup Settings open instantaneously on Windows. | Draft |

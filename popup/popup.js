@@ -23,6 +23,11 @@
 
   const els = {
     toggleEnabled: document.getElementById('toggle-enabled'),
+    serverForm: document.getElementById('server-form'),
+    serverUrl: document.getElementById('server-url'),
+    btnSaveServer: document.getElementById('btn-save-server'),
+    serverNote: document.getElementById('server-note'),
+    serverStatus: document.getElementById('server-status'),
     syncLoggedOut: document.getElementById('sync-logged-out'),
     syncLoggedIn: document.getElementById('sync-logged-in'),
     syncEmail: document.getElementById('sync-email'),
@@ -203,6 +208,7 @@
     els.sourceLang.value = state.settings.sourceLang || 'auto';
     els.translationProvider.value = state.settings.translationProvider || 'microsoft';
     els.aiScope.value = state.settings.aiScope || 'both';
+    els.serverUrl.value = state.settings.serverUrl || '';
     els.vpsPassword.value = state.settings.vpsPassword || '';
     els.geminiModel.value = state.settings.geminiModel || 'gemini-3.8-flash';
     els.geminiCustomModel.value = state.settings.geminiCustomModel || '';
@@ -274,14 +280,14 @@
   }
 
   function renderAiKeyStatus() {
-    const { claudeApiKey, geminiApiKey, translationProvider } = state.settings;
+    const { claudeApiKey, geminiApiKey, translationProvider, serverUrl } = state.settings;
     const names = { claude: claudeApiKey && 'Claude', gemini: geminiApiKey && 'Gemini' };
     els.summaryAiKeys.textContent = Object.values(names).filter(Boolean).join(', ') || 'None';
     const isKeyMissing = names[translationProvider] === '';
-    els.engineKeyNote.hidden = !isKeyMissing;
-    els.engineKeyNote.textContent = isKeyMissing
-      ? 'This engine needs your own key. Add it under AI keys below. Until then, subtitles use a free engine.'
-      : '';
+    const isServerMissing = translationProvider.startsWith('vps_') && !serverUrl;
+    const missing = isServerMissing ? 'a server. Add its address under Account & sync' : 'your own key. Add it under AI keys';
+    els.engineKeyNote.hidden = !isKeyMissing && !isServerMissing;
+    els.engineKeyNote.textContent = `This engine needs ${missing} below. Until then, subtitles use a free engine.`;
   }
 
   function renderGroupSummaries() {
@@ -631,14 +637,74 @@
 
   function renderSyncAccount(authInfo) {
     const signedIn = Boolean(authInfo?.signedIn && authInfo?.user?.email);
-    els.syncLoggedOut.hidden = signedIn;
+    const hasServer = Boolean(state.settings.serverUrl);
+    els.serverNote.hidden = hasServer;
+    els.syncLoggedOut.hidden = signedIn || !hasServer;
     els.syncLoggedIn.hidden = !signedIn;
-    els.summaryAccount.textContent = signedIn ? authInfo.user.email : 'Signed out';
+    const signedOutLabel = hasServer ? 'Signed out' : 'Not set up';
+    els.summaryAccount.textContent = signedIn ? authInfo.user.email : signedOutLabel;
     if (signedIn) {
       els.syncUserEmail.textContent = authInfo.user.email;
       const w = authInfo.stats?.vocabCount ?? state.vocabulary.length;
       const t = authInfo.stats?.transcriptCount ?? 0;
       els.syncUserStats.textContent = `${w} synced words · ${t} synced transcripts`;
+    }
+  }
+
+  function showServerStatus(message, isError = false) {
+    els.serverStatus.textContent = message;
+    els.serverStatus.classList.toggle('is-error', isError);
+    els.serverStatus.hidden = !message;
+  }
+
+  /** Accepts "example.com" too. Returns only the origin, or null when it is not a usable address. */
+  function toServerUrl(input) {
+    const address = /^[a-z]+:\/\//i.test(input) ? input : `https://${input}`;
+    const url = URL.canParse(address) ? new URL(address) : null;
+    return url?.protocol === 'https:' ? url.origin : null;
+  }
+
+  async function checkIsServer(serverUrl) {
+    try {
+      const res = await fetch(`${serverUrl}/dual-subtitle-backend/api/auth/me`);
+      const reply = await res.json();
+      return typeof reply?.ok === 'boolean';
+    } catch {
+      return false;
+    }
+  }
+
+  async function connectServer() {
+    const input = els.serverUrl.value.trim();
+    const serverUrl = input ? toServerUrl(input) : '';
+    if (serverUrl === null) {
+      showServerStatus('Enter an address like https://example.com', true);
+      return;
+    }
+    if (serverUrl && !(await checkIsServer(serverUrl))) {
+      showServerStatus('No Watchword CC server answered at this address.', true);
+      return;
+    }
+    if (serverUrl !== state.settings.serverUrl) {
+      // The sign-in and password belong to the old server and must never reach another one
+      await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.AUTH_LOGOUT });
+      await saveSettings({ serverUrl, vpsPassword: '' });
+      syncSettingsUI();
+    }
+    await refreshSyncAccountStatus();
+    showServerStatus(serverUrl ? '✓ Connected' : 'Server removed. Your words stay in this browser.');
+  }
+
+  async function submitServerForm(event) {
+    event.preventDefault();
+    els.btnSaveServer.disabled = true;
+    showServerStatus('Connecting…');
+    try {
+      await connectServer();
+    } catch (err) {
+      showServerStatus(err?.message || 'Could not connect.', true);
+    } finally {
+      els.btnSaveServer.disabled = false;
     }
   }
 
@@ -775,7 +841,6 @@
             provider,
             model: els.vpsModel.value,
             targetLang: state.settings.targetLang || 'vi',
-            vpsBaseUrl: state.settings.vpsBaseUrl || DEFAULT_SETTINGS.vpsBaseUrl,
             vpsPassword: els.vpsPassword.value.trim()
           }
         });
@@ -907,6 +972,7 @@
       await refreshCacheButton();
     });
 
+    els.serverForm.addEventListener('submit', submitServerForm);
     els.btnSyncLogin.addEventListener('click', () => handleAuthSubmit('login'));
     els.btnSyncRegister.addEventListener('click', () => handleAuthSubmit('register'));
     els.btnSyncNow.addEventListener('click', async () => {

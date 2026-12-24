@@ -45,7 +45,7 @@ function buildFirefoxManifest(manifest) {
   // Required by AMO & enables Firefox Desktop + Firefox Android (128+ supports content_scripts world: "MAIN")
   ff.browser_specific_settings = {
     gecko: {
-      id: 'dual-subtitle-learner@cuongcody.online',
+      id: 'watchword-cc@extension',
       strict_min_version: '128.0'
     },
     gecko_android: {

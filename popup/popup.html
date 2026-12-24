@@ -343,7 +343,18 @@
         <details class="settings-group" id="group-account">
           <summary><span>Account &amp; sync</span><span id="summary-account" class="group-value"></span></summary>
           <div class="group-body">
-            <div id="sync-logged-out">
+            <form id="server-form" class="field">
+              <label for="server-url">Server address</label>
+              <div class="key-row">
+                <input type="text" id="server-url" inputmode="url" placeholder="https://" autocomplete="off" spellcheck="false" />
+                <button type="submit" id="btn-save-server" class="btn-secondary">Connect</button>
+              </div>
+            </form>
+            <p id="server-note" class="field-note">
+              Sync and Cloud AI need a server. Ask the person who runs it for the address. Everything else works without one.
+            </p>
+            <p id="server-status" class="test-status" role="status" hidden></p>
+            <div id="sync-logged-out" hidden>
               <div class="field">
                 <label for="sync-email">Sync your words and transcripts across devices</label>
                 <input type="email" id="sync-email" placeholder="Email address" autocomplete="email" />

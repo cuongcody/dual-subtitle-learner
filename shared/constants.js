@@ -22,7 +22,7 @@
     bgOpacity: 86,
     translationProvider: 'microsoft', // 'microsoft' | 'free' | 'chrome_ai' | 'vps_claude' | 'vps_gemini' | 'gemini' | 'claude'
     aiScope: 'both', // 'both' | 'lookup_only'
-    vpsBaseUrl: 'https://cuongcody.online/dual-subtitle-studio',
+    serverUrl: '', // typed in by the user; no server is built in
     vpsPassword: '',
     geminiApiKey: '',
     geminiModel: 'gemini-3.8-flash',

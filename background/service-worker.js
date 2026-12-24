@@ -21,7 +21,7 @@ const DEFAULT_SETTINGS = {
   bgOpacity: 86,
   translationProvider: 'microsoft',
   aiScope: 'both',
-  vpsBaseUrl: 'https://cuongcody.online/dual-subtitle-studio',
+  serverUrl: '',
   vpsPassword: '',
   geminiApiKey: '',
   geminiModel: 'gemini-3.8-flash',
@@ -61,7 +61,8 @@ const STORAGE_KEYS = {
   WRITE_DRAFT: 'dsl_write_draft'
 };
 
-const SYNC_API_BASE = 'https://cuongcody.online/dual-subtitle-backend/api';
+const SYNC_API_PATH = '/dual-subtitle-backend/api';
+const CLOUD_AI_PATH = '/dual-subtitle-studio/api/ai';
 
 const MESSAGE_TYPES = {
   TRANSLATE_TEXT: 'DSL_TRANSLATE_TEXT',
@@ -374,26 +375,39 @@ function sanitizeBatchTranslations(raw, cues) {
   return clean;
 }
 
-function getVpsBaseUrl(settings) {
-  return String(settings.vpsBaseUrl || 'https://cuongcody.online/dual-subtitle-studio')
-    .trim()
-    .replace(/\/+$/, '');
+/** Versions before 2.2.0 had the server built in and saved it with the settings: keep using that one. */
+async function migrateServerUrl() {
+  const data = await chrome.storage.local.get(STORAGE_KEYS.SETTINGS);
+  const saved = data[STORAGE_KEYS.SETTINGS];
+  if (!saved?.vpsBaseUrl) return;
+  const { vpsBaseUrl, ...settings } = saved;
+  settings.serverUrl ||= new URL(vpsBaseUrl).origin;
+  await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: settings });
 }
 
-async function callVpsAi(endpoint, body, settings, overrideBaseUrl = '', overridePassword = '') {
-  const storedBaseUrl = getVpsBaseUrl(settings);
-  const baseUrl = (String(overrideBaseUrl || '').trim() || storedBaseUrl).replace(/\/+$/, '');
-  if (!/^https:\/\//i.test(baseUrl)) {
-    throw new Error('Cloud AI URL must use HTTPS.');
+function hasCloudAi(settings) {
+  const isCloudEngine = settings.translationProvider === 'vps_claude' || settings.translationProvider === 'vps_gemini';
+  return Boolean(isCloudEngine && settings.serverUrl && settings.vpsPassword?.trim());
+}
+
+function getServerUrl(settings) {
+  if (!settings.serverUrl) {
+    throw new Error('Add a server address in Settings, under Account & sync.');
   }
-  // Never send the stored password to a server other than the stored one
-  const storedPassword = baseUrl === storedBaseUrl ? settings.vpsPassword : '';
-  const password = String(overridePassword || storedPassword || '').trim();
+  if (!settings.serverUrl.startsWith('https://')) {
+    throw new Error('The server address must start with https://');
+  }
+  return settings.serverUrl;
+}
+
+async function callVpsAi(endpoint, body, settings, overridePassword = '') {
+  const serverUrl = getServerUrl(settings);
+  const password = String(overridePassword || settings.vpsPassword || '').trim();
   if (!password) {
-    throw new Error('Please enter your VPS access password.');
+    throw new Error('Please enter your access password.');
   }
 
-  const res = await fetch(`${baseUrl}/api/ai/${endpoint}`, {
+  const res = await fetch(`${serverUrl}${CLOUD_AI_PATH}/${endpoint}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -507,7 +521,7 @@ async function translateSubtitle(payload) {
     return { ...res, isAi: false };
   }
 
-  if (useAiForSubtitles && (provider === 'vps_claude' || provider === 'vps_gemini') && settings.vpsPassword?.trim()) {
+  if (useAiForSubtitles && hasCloudAi(settings)) {
     const vpsProvider = provider === 'vps_gemini' ? 'gemini' : 'claude';
     try {
       const data = await callVpsAi(
@@ -779,7 +793,7 @@ async function translateBatch(payload) {
 
   let aiFallbackReason = '';
 
-  if (useAiForSubtitles && (provider === 'vps_claude' || provider === 'vps_gemini') && settings.vpsPassword?.trim()) {
+  if (useAiForSubtitles && hasCloudAi(settings)) {
     const vpsProvider = provider === 'vps_gemini' ? 'gemini' : 'claude';
     try {
       const data = await callVpsAi(
@@ -913,7 +927,7 @@ async function fetchAiWordContext({ word, contextSentence, previousLines = [], v
   }
   if (!contextSentence) return null;
 
-  if ((provider === 'vps_claude' || provider === 'vps_gemini') && settings.vpsPassword?.trim()) {
+  if (hasCloudAi(settings)) {
     const vpsProvider = provider === 'vps_gemini' ? 'gemini' : 'claude';
     try {
       const data = await callVpsAi(
@@ -1566,7 +1580,7 @@ async function lookupWord({
 /**
  * Test user-supplied Gemini or Claude API key from Popup settings.
  */
-async function testProvider({ provider, apiKey, model, targetLang = 'vi', vpsBaseUrl = '', vpsPassword = '' }) {
+async function testProvider({ provider, apiKey, model, targetLang = 'vi', vpsPassword = '' }) {
   const key = String(apiKey || '').trim();
   if (provider === 'free') {
     const res = await translateGoogleRaw('Stay hungry, stay foolish.', 'en', targetLang);
@@ -1587,7 +1601,6 @@ async function testProvider({ provider, apiKey, model, targetLang = 'vi', vpsBas
       'test',
       { provider: vpsProvider, model, targetLang },
       settings,
-      vpsBaseUrl,
       vpsPassword
     );
     return { provider, sample: data.sample };
@@ -1729,13 +1742,16 @@ let vocabSyncTimer = null;
 async function getSyncAuth() {
   const data = await chrome.storage.local.get(STORAGE_KEYS.SYNC_AUTH);
   const auth = data[STORAGE_KEYS.SYNC_AUTH];
-  return auth && typeof auth === 'object' && auth.token ? auth : null;
+  if (!auth?.token) return null;
+  const { serverUrl } = await getSettings();
+  return serverUrl ? auth : null;
 }
 
 async function callSyncApi(endpoint, { method = 'GET', body = null, token = '' } = {}) {
   const headers = { 'Content-Type': 'application/json' };
   if (token) headers.Authorization = `Bearer ${token}`;
-  const res = await fetch(`${SYNC_API_BASE}${endpoint}`, {
+  const serverUrl = getServerUrl(await getSettings());
+  const res = await fetch(`${serverUrl}${SYNC_API_PATH}${endpoint}`, {
     method,
     headers,
     body: body ? JSON.stringify(body) : undefined
@@ -2109,6 +2125,9 @@ async function notifyOpenPages() {
 
 // Chrome drops registered scripts on every extension update, so onInstalled registers them again
 chrome.runtime.onInstalled.addListener(schedulePageToolsSync);
+chrome.runtime.onInstalled.addListener(() => {
+  migrateServerUrl().catch((err) => console.warn('[DSL] Server address migration failed:', err?.message));
+});
 chrome.runtime.onStartup?.addListener(schedulePageToolsSync);
 chrome.permissions?.onAdded?.addListener(schedulePageToolsSync);
 chrome.permissions?.onRemoved?.addListener(schedulePageToolsSync);

@@ -2138,7 +2138,7 @@
     }
     if ((state.settings.aiScope || 'both') !== 'both') return false;
     if (provider === 'vps_claude' || provider === 'vps_gemini') {
-      return Boolean(state.settings.vpsPassword?.trim());
+      return Boolean(state.settings.serverUrl && state.settings.vpsPassword?.trim());
     }
     if (provider === 'gemini') return Boolean(state.settings.geminiApiKey?.trim());
     if (provider === 'claude') return Boolean(state.settings.claudeApiKey?.trim());
