@@ -11,12 +11,33 @@
   const TONE_LABELS = { formal: 'Formal', casual: 'Casual', clearer: 'Clearer' };
   const NOT_ENGLISH_MESSAGE =
     "This doesn't look like English. The free checker works for English sentences only. " +
-    'Add your own Gemini or Claude key in Settings to fix other languages.';
-  const ADD_KEY_MESSAGE =
-    'Want formal and casual versions? Add your own Gemini or Claude key in Settings.';
+    'Choose Claude or Gemini to fix other languages.';
+  const FREE_LIMIT_MESSAGE = 'No mistakes found, but the free check can miss some grammar mistakes.';
+  const FREE_ENGINE = 'free';
+  const AI_ENGINES = {
+    claude: {
+      label: 'Claude',
+      keySetting: 'claudeApiKey',
+      placeholder: 'sk-ant-...',
+      keyUrl: 'https://console.anthropic.com/settings/keys'
+    },
+    gemini: {
+      label: 'Gemini',
+      keySetting: 'geminiApiKey',
+      placeholder: 'AIza...',
+      keyUrl: 'https://aistudio.google.com/apikey'
+    }
+  };
 
   const els = {
     input: document.getElementById('write-input'),
+    engines: document.getElementById('write-engines'),
+    keyForm: document.getElementById('write-key-form'),
+    keyProvider: document.getElementById('write-key-provider'),
+    keyLink: document.getElementById('write-key-link'),
+    keyInput: document.getElementById('write-key'),
+    btnSaveKey: document.getElementById('btn-save-write-key'),
+    keyStatus: document.getElementById('write-key-status'),
     count: document.getElementById('write-count'),
     btnFix: document.getElementById('btn-fix-writing'),
     status: document.getElementById('write-status'),
@@ -24,7 +45,7 @@
     cardSlot: document.getElementById('word-card-slot')
   };
 
-  let host = null; // { getSettings, getVocabulary, speakWord, refreshVocabulary } from popup.js
+  let host = null; // { getSettings, saveSettings, getVocabulary, speakWord, refreshVocabulary } from popup.js
   let result = null;
   let requestId = 0;
   let lookupId = 0;
@@ -34,11 +55,6 @@
     const res = await chrome.runtime.sendMessage({ type, payload });
     if (!res?.ok) throw new Error(res?.error || 'Something went wrong. Try again.');
     return res.data;
-  }
-
-  function hasOwnAiKey(settings) {
-    const keys = { gemini: settings.geminiApiKey, claude: settings.claudeApiKey };
-    return Boolean(keys[settings.translationProvider]?.trim());
   }
 
   function createElement(tagName, className, text = '') {
@@ -53,6 +69,95 @@
     btn.type = 'button';
     btn.addEventListener('click', onClick);
     return btn;
+  }
+
+  // --- Choosing who checks: the free check, or an AI the user has a key for ---
+
+  function hasKey(engine) {
+    return Boolean(host.getSettings()[AI_ENGINES[engine].keySetting]?.trim());
+  }
+
+  function getAvailableEngines() {
+    return [FREE_ENGINE, ...Object.keys(AI_ENGINES).filter(hasKey)];
+  }
+
+  function getEngine() {
+    const { writingEngine, translationProvider } = host.getSettings();
+    const available = getAvailableEngines();
+    // Until the user chooses here, follow the AI they already use for subtitles
+    return [writingEngine, translationProvider].find((engine) => available.includes(engine)) || FREE_ENGINE;
+  }
+
+  function renderEngines() {
+    const activeEngine = getEngine();
+    const available = getAvailableEngines();
+    const buttons = available.map((engine) => {
+      const btn = createButton('pill', AI_ENGINES[engine]?.label || 'Free', () => chooseEngine(engine));
+      btn.classList.toggle('is-active', engine === activeEngine);
+      btn.setAttribute('aria-pressed', String(engine === activeEngine));
+      return btn;
+    });
+    if (available.length <= Object.keys(AI_ENGINES).length) {
+      const addBtn = createButton('pill', '+ Add AI', () => toggleKeyForm(els.keyForm.hidden));
+      addBtn.setAttribute('aria-expanded', String(!els.keyForm.hidden));
+      buttons.push(addBtn);
+    }
+    els.engines.replaceChildren(createElement('span', 'field-note', 'Check with'), ...buttons);
+  }
+
+  function chooseEngine(engine) {
+    host.saveSettings({ writingEngine: engine });
+    toggleKeyForm(false);
+  }
+
+  function toggleKeyForm(isOpen) {
+    els.keyForm.hidden = !isOpen;
+    if (isOpen) {
+      const options = Object.keys(AI_ENGINES)
+        .filter((engine) => !hasKey(engine))
+        .map((engine) => new Option(AI_ENGINES[engine].label, engine));
+      els.keyProvider.replaceChildren(...options);
+      els.keyStatus.hidden = true;
+      syncKeyProvider();
+      els.keyInput.focus();
+    }
+    renderEngines();
+  }
+
+  function syncKeyProvider() {
+    const { placeholder, keyUrl } = AI_ENGINES[els.keyProvider.value];
+    els.keyInput.value = '';
+    els.keyInput.placeholder = placeholder;
+    els.keyLink.href = keyUrl;
+  }
+
+  async function saveKey(event) {
+    event.preventDefault();
+    const engine = els.keyProvider.value;
+    const apiKey = els.keyInput.value.trim();
+    if (!apiKey) return;
+    els.btnSaveKey.disabled = true;
+    els.keyStatus.hidden = false;
+    els.keyStatus.classList.remove('is-error');
+    els.keyStatus.textContent = 'Testing the key…';
+    try {
+      await requestBackground(MESSAGE_TYPES.TEST_PROVIDER, {
+        provider: engine,
+        apiKey,
+        targetLang: host.getSettings().targetLang
+      });
+      await host.saveSettings({ [AI_ENGINES[engine].keySetting]: apiKey, writingEngine: engine });
+      host.syncSettingsUI();
+      toggleKeyForm(false);
+    } catch (err) {
+      els.keyStatus.classList.add('is-error');
+      const isRefused = /HTTP (400|401|403)/.test(err.message);
+      els.keyStatus.textContent = isRefused
+        ? `${AI_ENGINES[engine].label} did not accept this key. Check it and try again.`
+        : `Could not test the key: ${err.message}`;
+    } finally {
+      els.btnSaveKey.disabled = false;
+    }
   }
 
   // --- Draft: the popup closes on any outside click, so nothing typed may live only in memory ---
@@ -112,12 +217,21 @@
     }
   }
 
-  async function buildFreeResult({ original, text, changes }) {
-    const [lint, translation] = await Promise.all([
-      requestBackground(MESSAGE_TYPES.LINT_WRITING, { text }),
+  async function buildFreeResult({ original, text, changes, knownCheck = null }) {
+    const [check, translation] = await Promise.all([
+      knownCheck || requestBackground(MESSAGE_TYPES.CHECK_WRITING, { text }),
       translateEnglish(text)
     ]);
-    return { isAi: false, original, corrected: text, translation, changes, versions: [], issues: lint.issues };
+    return {
+      engine: FREE_ENGINE,
+      isOnline: check.isOnline,
+      original,
+      corrected: text,
+      translation,
+      changes,
+      versions: [],
+      issues: check.issues
+    };
   }
 
   function toChange(text, issue, replacement) {
@@ -125,21 +239,24 @@
   }
 
   async function fixForFree(text) {
-    const lint = await requestBackground(MESSAGE_TYPES.LINT_WRITING, { text });
-    if (!lint.isEnglish) return null;
+    const check = await requestBackground(MESSAGE_TYPES.CHECK_WRITING, { text });
+    if (!check.isEnglish) return null;
+    const fixedText = applyCertainFixes(text, check.issues);
     return buildFreeResult({
       original: text,
-      text: applyCertainFixes(text, lint.issues),
-      changes: pickCertainIssues(lint.issues).map((issue) => toChange(text, issue, issue.suggestions[0]))
+      text: fixedText,
+      changes: pickCertainIssues(check.issues).map((issue) => toChange(text, issue, issue.suggestions[0])),
+      knownCheck: fixedText === text ? check : null
     });
   }
 
-  async function fixWithAi(text) {
+  async function fixWithAi(text, engine) {
     const fix = await requestBackground(MESSAGE_TYPES.FIX_SENTENCE, {
       text,
+      provider: engine,
       targetLang: host.getSettings().targetLang
     });
-    return { isAi: true, original: text, issues: [], ...fix };
+    return { engine, original: text, issues: [], ...fix };
   }
 
   function showResultStatus() {
@@ -181,9 +298,9 @@
     }
   }
 
-  async function fixWithAiOrFree(text) {
+  async function fixWithAiOrFree(text, engine) {
     try {
-      return await fixWithAi(text);
+      return await fixWithAi(text, engine);
     } catch (err) {
       const freeResult = await fixForFree(text).catch(() => null);
       if (!freeResult) throw err;
@@ -194,8 +311,8 @@
   function fixWriting() {
     const text = els.input.value.trim();
     if (!text || text.length > MAX_WRITING_LENGTH) return;
-    const createResult = hasOwnAiKey(host.getSettings()) ? fixWithAiOrFree : fixForFree;
-    runFix(() => createResult(text));
+    const engine = getEngine();
+    runFix(() => (engine === FREE_ENGINE ? fixForFree(text) : fixWithAiOrFree(text, engine)));
   }
 
   function applySuggestion(issue, suggestion) {
@@ -313,10 +430,11 @@
   }
 
   function createCorrectedSection() {
-    const { original, corrected, translation } = result;
+    const { original, corrected, translation, issues } = result;
+    const title = issues.length ? 'Almost there: choose the fixes below' : 'Corrected';
     const section = createElement('section', 'write-section');
     section.append(
-      createSectionHeader('Corrected', corrected),
+      createSectionHeader(title, corrected),
       createClickableText({ text: corrected, translation, original })
     );
     if (translation) section.append(createElement('p', 'write-translation', translation));
@@ -359,9 +477,10 @@
   function renderResult() {
     els.result.replaceChildren();
     if (!result) return;
-    const { isAi, original, corrected, changes, versions, issues } = result;
+    const { engine, original, corrected, changes, versions, issues } = result;
+    const isAi = Object.hasOwn(AI_ENGINES, engine);
     if (original === corrected && issues.length === 0) {
-      els.result.append(createElement('p', 'write-praise', '✓ Looks good. No mistakes found.'));
+      els.result.append(createElement('p', 'write-praise', isAi ? '✓ Looks good. No mistakes found.' : FREE_LIMIT_MESSAGE));
     }
     els.result.append(createCorrectedSection());
     if (issues.length) els.result.append(createListSection('Please check', issues.map(createIssueItem)));
@@ -369,9 +488,15 @@
     if (versions.length) {
       els.result.append(createListSection('Other ways to say it', versions.map(createVersionItem)));
     }
-    if (!isAi && !hasOwnAiKey(host.getSettings())) {
-      els.result.append(createElement('p', 'field-note', ADD_KEY_MESSAGE));
-    }
+    els.result.append(createElement('p', 'field-note', getCheckedByText(result)));
+  }
+
+  function getCheckedByText({ engine, isOnline }) {
+    if (AI_ENGINES[engine]) return `Checked by ${AI_ENGINES[engine].label}.`;
+    const checkedBy = isOnline
+      ? 'Checked by LanguageTool and the offline checker.'
+      : 'Checked by the offline checker only. LanguageTool was not reachable.';
+    return `${checkedBy} Choose Claude or Gemini for formal and casual versions.`;
   }
 
   function initWriteTab(hostApi) {
@@ -386,9 +511,12 @@
       if (!els.btnFix.disabled) fixWriting();
     });
     els.btnFix.addEventListener('click', fixWriting);
+    els.keyProvider.addEventListener('change', syncKeyProvider);
+    els.keyForm.addEventListener('submit', saveKey);
+    renderEngines();
     syncInputState();
     restoreDraft().catch(() => {});
   }
 
-  globalThis.DSL_WRITE_TAB = { initWriteTab };
+  globalThis.DSL_WRITE_TAB = { initWriteTab, renderEngines };
 })();

@@ -1,4 +1,5 @@
 (() => {
+  const MAX_SUGGESTIONS = 3;
   const UNSPACED_SCRIPT = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}]/u;
 
   function applyReplacement(text, issue, replacement) {
@@ -42,6 +43,34 @@
       .map((issue) =>
         issue.end < prefix ? issue : { ...issue, start: issue.start + offset, end: issue.end + offset }
       );
+  }
+
+  /** Convert a LanguageTool match to the same shape as an offline issue. */
+  function toLanguageToolIssue(match) {
+    return {
+      start: match.offset,
+      end: match.offset + match.length,
+      message: match.message || '',
+      kind: match.rule?.category?.id === 'TYPOS' ? 'Spelling' : 'Grammar',
+      suggestions: (match.replacements || []).slice(0, MAX_SUGGESTIONS).map((replacement) => replacement.value)
+    };
+  }
+
+  /**
+   * Add online issues to the offline ones. Where both flag the same verb, keep both sets of forms:
+   * offline alone turns "She go yesterday" into "goes", while "went" may be right.
+   */
+  function mergeIssues(offlineIssues, onlineIssues) {
+    const merged = offlineIssues.map((issue) => {
+      const same = onlineIssues.find((other) => other.start === issue.start && other.end === issue.end);
+      if (!same || issue.kind !== 'Agreement') return issue;
+      const suggestions = [...new Set([...issue.suggestions, ...same.suggestions])].slice(0, MAX_SUGGESTIONS);
+      return { ...issue, suggestions };
+    });
+    const added = onlineIssues.filter(
+      (issue) => !offlineIssues.some((other) => issue.start < other.end && other.start < issue.end)
+    );
+    return [...merged, ...added].sort((a, b) => a.start - b.start);
   }
 
   /** The sentence around a position, so saved words keep a short, useful example. */
@@ -91,6 +120,8 @@
     pickCertainIssues,
     applyCertainFixes,
     shiftIssues,
+    toLanguageToolIssue,
+    mergeIssues,
     getSentenceAt,
     buildVocabularyPattern,
     isProbablyEnglish

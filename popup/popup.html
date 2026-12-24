@@ -47,6 +47,21 @@
         <label for="write-input">Write or paste a sentence to check</label>
         <textarea id="write-input" rows="4" placeholder="I am agree with you, he have a good idea."></textarea>
       </div>
+      <div id="write-engines" class="write-engines" role="group" aria-label="Check with"></div>
+      <form id="write-key-form" class="ai-config-card" hidden>
+        <div class="field">
+          <label for="write-key-provider">AI for writing</label>
+          <select id="write-key-provider"></select>
+        </div>
+        <div class="field">
+          <label for="write-key">API key (<a id="write-key-link" target="_blank" rel="noopener noreferrer">get a key</a>)</label>
+          <div class="key-row">
+            <input type="password" id="write-key" autocomplete="off" required />
+            <button type="submit" id="btn-save-write-key" class="btn-secondary">Test &amp; save</button>
+          </div>
+        </div>
+        <p id="write-key-status" class="test-status" role="status" hidden></p>
+      </form>
       <div class="write-actions">
         <span id="write-count" class="field-note"></span>
         <button type="button" id="btn-fix-writing" class="btn-primary" title="Ctrl/Cmd + Enter">Fix it</button>

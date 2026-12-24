@@ -232,7 +232,7 @@
     els.toggleHideNative.checked = Boolean(state.settings.hideNativeCaptions);
     syncProviderPanels();
     syncPageToolsUI();
-    renderGroupSummaries();
+    renderSettingsViews();
   }
 
   /** A tool counts as on only while the browser still grants access to websites. */
@@ -265,6 +265,12 @@
 
   function getSelectedLabel(selectEl) {
     return selectEl.selectedOptions[0]?.textContent || '';
+  }
+
+  /** Refresh everything that shows a setting outside its own control. */
+  function renderSettingsViews() {
+    renderGroupSummaries();
+    globalThis.DSL_WRITE_TAB.renderEngines();
   }
 
   function renderGroupSummaries() {
@@ -332,7 +338,7 @@
 
   async function saveSettings(partial) {
     state.settings = { ...state.settings, ...partial };
-    renderGroupSummaries();
+    renderSettingsViews();
     await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: state.settings });
   }
 
@@ -970,6 +976,8 @@
     bindEvents();
     globalThis.DSL_WRITE_TAB.initWriteTab({
       getSettings: () => state.settings,
+      saveSettings,
+      syncSettingsUI,
       getVocabulary: () => state.vocabulary,
       speakWord,
       refreshVocabulary: reloadVocabularyFromStorage

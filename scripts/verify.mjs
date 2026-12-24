@@ -305,11 +305,15 @@ assert.equal(writingUtils.getSentenceAt('I agree. He has it!\nBye', 21), 'Bye');
 assert.equal(writingUtils.getSentenceAt('no punctuation', 3), 'no punctuation');
 
 // 13. Service worker: explainGrammar (own-key AI grammar breakdown)
-function loadServiceWorker({ settings, fetchImpl, pageAccess = {} }) {
+function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint = null }) {
   const store = { dsl_settings: settings };
   const context = {
     console: { warn() {}, error() {}, log() {} },
     URL,
+    URLSearchParams,
+    AbortSignal,
+    DSL_WRITING_UTILS: writingUtils,
+    DSL_WRITING_LINTER: { lintWriting: async () => offlineLint },
     fetch: fetchImpl,
     chrome: {
       runtime: {
@@ -328,7 +332,7 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {} }) {
   };
   vm.createContext(context);
   const swSource = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
-  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, fixSentence, lintWriting, parseLegacyVideoCacheKey, mergeVocabularyLists, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
+  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, mergeVocabularyLists, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
   context.__sw.sendFrom = (url, type, payload) =>
     new Promise((resolve) => context.__onMessage({ type, payload }, { url }, resolve));
   return context.__sw;
@@ -380,7 +384,7 @@ const fixReply = JSON.stringify({
 });
 const requestsBeforeFix = grammarRequests.length;
 const swFix = loadServiceWorker({ settings: geminiSettings, fetchImpl: geminiReply(`${fence}json\n${fixReply}\n${fence}`) });
-const sentenceFix = JSON.parse(JSON.stringify(await swFix.fixSentence({ text: 'She go home.', targetLang: 'vi' })));
+const sentenceFix = JSON.parse(JSON.stringify(await swFix.fixSentence({ text: 'She go home.', targetLang: 'vi', provider: 'gemini' })));
 assert.deepEqual(sentenceFix, {
   corrected: 'She goes home.',
   translation: 'Cô ấy về nhà.',
@@ -395,12 +399,58 @@ await assert.rejects(swFix.fixSentence({ text: 'a'.repeat(1001) }), /under 1000/
 assert.equal(grammarRequests.length, requestsBeforeFix + 1, 'empty and long text must not reach the AI');
 await assert.rejects(swFix.lintWriting('a'.repeat(5001)), /under 5000/);
 await assert.rejects(
-  loadServiceWorker({ settings: geminiSettings, fetchImpl: geminiReply('{"translation":"x"}') }).fixSentence({ text: 'Hi' }),
+  loadServiceWorker({ settings: geminiSettings, fetchImpl: geminiReply('{"translation":"x"}') }).fixSentence({ text: 'Hi', provider: 'gemini' }),
   /unreadable/
 );
 await assert.rejects(
-  loadServiceWorker({ settings: { translationProvider: 'microsoft' }, fetchImpl: geminiReply('{}') }).fixSentence({ text: 'Hi' }),
+  loadServiceWorker({ settings: { translationProvider: 'microsoft' }, fetchImpl: geminiReply('{}') }).fixSentence({ text: 'Hi', provider: 'gemini' }),
   /own Gemini or Claude/
+);
+
+const claudeRequests = [];
+await loadServiceWorker({
+  settings: { translationProvider: 'microsoft', claudeApiKey: 'CKEY' },
+  fetchImpl: async (url, init) => {
+    claudeRequests.push({ url, init });
+    return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: fixReply }] }) };
+  }
+}).fixSentence({ text: 'She go home.', provider: 'claude' });
+assert.equal(claudeRequests[0].init.headers['x-api-key'], 'CKEY', 'writing AI works with a free subtitle engine');
+
+// Free check: offline issues plus LanguageTool
+const thinking = 'I thinking. She go yesterday.';
+const offlineLint = { isEnglish: true, issues: [{ start: 16, end: 18, message: 'm', kind: 'Agreement', suggestions: ['goes'] }] };
+const toolMatches = [
+  { offset: 0, length: 10, message: 'Verb', rule: { category: { id: 'GRAMMAR' } }, replacements: ["I'm thinking", 'I am thinking'].map((value) => ({ value })) },
+  { offset: 16, length: 2, message: 'Verb', rule: { category: { id: 'GRAMMAR' } }, replacements: [{ value: 'goes' }, { value: 'went' }] }
+];
+const freeRequests = [];
+const checkFree = (response, lint = offlineLint) =>
+  loadServiceWorker({
+    settings: {},
+    offlineLint: lint,
+    fetchImpl: async (url, init) => {
+      freeRequests.push({ url, init });
+      return response;
+    }
+  }).checkWriting(thinking);
+const freeCheck = await checkFree({ ok: true, json: async () => ({ matches: toolMatches }) });
+assert.equal(freeCheck.isOnline, true);
+assert.deepEqual(freeCheck.issues.map((i) => [i.start, [...i.suggestions]]), [
+  [0, ["I'm thinking", 'I am thinking']],
+  [16, ['goes', 'went']]
+]);
+assert.equal(freeRequests[0].init.body.get('text'), thinking);
+const limitedCheck = await checkFree({ ok: false, status: 429 });
+assert.equal(limitedCheck.isOnline, false, 'a refused request falls back to the offline check');
+assert.equal(limitedCheck.issues.length, 1);
+await checkFree({ ok: true, json: async () => ({}) }, { isEnglish: false, issues: [] });
+assert.equal(freeRequests.length, 2, 'text that is not English is not sent');
+const spelling = { start: 0, end: 5, kind: 'Grammar', suggestions: ['bought'] };
+assert.deepEqual(
+  writingUtils.mergeIssues([spelling], [{ start: 0, end: 5, kind: 'Spelling', suggestions: ['bought', 'buyer'] }]),
+  [spelling],
+  'a certain offline fix stays certain'
 );
 
 // 13c. Service worker: page tools registration and message limits
@@ -447,7 +497,7 @@ await syncPageTools();
 assert.equal(registered.length, 0, 'no site access, no registration');
 
 for (const url of ['https://evil.example/', 'https://www.youtube.com.evil.example/', undefined]) {
-  for (const type of ['DSL_GET_VOCABULARY', 'DSL_REMOVE_WORD', 'DSL_EXPLAIN_GRAMMAR', 'DSL_FIX_SENTENCE', 'DSL_AUTH_STATUS']) {
+  for (const type of ['DSL_GET_VOCABULARY', 'DSL_REMOVE_WORD', 'DSL_EXPLAIN_GRAMMAR', 'DSL_FIX_SENTENCE', 'DSL_CHECK_WRITING', 'DSL_AUTH_STATUS']) {
     assert.equal((await swPages.sendFrom(url, type, {})).error, 'Not allowed', `${type} from ${url}`);
   }
 }

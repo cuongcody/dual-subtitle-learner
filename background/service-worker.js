@@ -29,6 +29,7 @@ const DEFAULT_SETTINGS = {
   claudeApiKey: '',
   claudeModel: 'claude-haiku-5-5',
   claudeCustomModel: '',
+  writingEngine: '',
   pageCheckerEnabled: false,
   pageHighlightEnabled: false
 };
@@ -73,6 +74,7 @@ const MESSAGE_TYPES = {
   TEST_PROVIDER: 'DSL_TEST_PROVIDER',
   EXPLAIN_GRAMMAR: 'DSL_EXPLAIN_GRAMMAR',
   LINT_WRITING: 'DSL_LINT_WRITING',
+  CHECK_WRITING: 'DSL_CHECK_WRITING',
   FIX_SENTENCE: 'DSL_FIX_SENTENCE',
   GET_PAGE_TOOLS_CONFIG: 'DSL_GET_PAGE_TOOLS_CONFIG',
   AUTH_REGISTER: 'DSL_AUTH_REGISTER',
@@ -1023,9 +1025,7 @@ function normalizeGrammarExplanation(parsed) {
 /**
  * Send one prompt to the user's own Gemini or Claude account and return the raw reply text.
  */
-async function requestOwnKeyAi({ settings, prompt, maxOutputTokens }) {
-  const provider = settings.translationProvider;
-
+async function requestOwnKeyAi({ provider, settings, prompt, maxOutputTokens }) {
   if (provider === 'gemini' && settings.geminiApiKey?.trim()) {
     const res = await fetchGeminiGenerate({
       model: resolveModelId('gemini', settings),
@@ -1082,7 +1082,12 @@ async function explainGrammar({ sentence, targetLang, previousLines = [], videoT
     videoTitle
   });
 
-  const raw = await requestOwnKeyAi({ settings, prompt, maxOutputTokens: 700 });
+  const raw = await requestOwnKeyAi({
+    provider: settings.translationProvider,
+    settings,
+    prompt,
+    maxOutputTokens: 700
+  });
   const result = normalizeGrammarExplanation(extractJsonObject(raw));
   if (!result) {
     throw new Error('AI returned an unreadable explanation.');
@@ -1093,6 +1098,8 @@ async function explainGrammar({ sentence, targetLang, previousLines = [], videoT
 const SENTENCE_TONES = ['formal', 'casual', 'clearer'];
 const MAX_WRITING_LENGTH = 1000;
 const MAX_LINT_LENGTH = 5000;
+const LANGUAGE_TOOL_URL = 'https://api.languagetool.org/v2/check';
+const LANGUAGE_TOOL_TIMEOUT_MS = 6000;
 
 function buildFixSentencePrompt({ text, targetLang }) {
   const targetName = getLangName(targetLang);
@@ -1132,7 +1139,7 @@ function normalizeSentenceFix(parsed) {
   return { corrected, translation: toCleanString(parsed.translation), changes, versions };
 }
 
-async function fixSentence({ text, targetLang }) {
+async function fixSentence({ text, targetLang, provider }) {
   const cleanText = String(text || '').trim();
   if (!cleanText) {
     throw new Error('Write or paste a sentence first.');
@@ -1146,12 +1153,43 @@ async function fixSentence({ text, targetLang }) {
     text: cleanText,
     targetLang: targetLang || settings.targetLang || 'vi'
   });
-  const raw = await requestOwnKeyAi({ settings, prompt, maxOutputTokens: 4000 });
+  const raw = await requestOwnKeyAi({ provider, settings, prompt, maxOutputTokens: 4000 });
   const result = normalizeSentenceFix(extractJsonObject(raw));
   if (!result) {
     throw new Error('AI returned an unreadable answer. Try again.');
   }
   return result;
+}
+
+async function fetchLanguageToolIssues(text) {
+  const res = await fetch(LANGUAGE_TOOL_URL, {
+    method: 'POST',
+    body: new URLSearchParams({ text, language: 'en-US' }),
+    signal: AbortSignal.timeout(LANGUAGE_TOOL_TIMEOUT_MS)
+  });
+  if (!res.ok) {
+    throw new Error(`LanguageTool HTTP ${res.status}`);
+  }
+  const data = await res.json();
+  return (data.matches || []).map(globalThis.DSL_WRITING_UTILS.toLanguageToolIssue);
+}
+
+/**
+ * Free check for the Write tab. Only for a check the user asked for by pressing a button:
+ * LanguageTool's free API forbids automatic requests, so page tools must keep using lintWriting().
+ */
+async function checkWriting(text) {
+  const writing = String(text || '');
+  const offline = await lintWriting(writing);
+  if (!offline.isEnglish) return { ...offline, isOnline: false };
+  try {
+    const onlineIssues = await fetchLanguageToolIssues(writing);
+    const issues = globalThis.DSL_WRITING_UTILS.mergeIssues(offline.issues, onlineIssues);
+    return { isEnglish: true, isOnline: true, issues };
+  } catch (err) {
+    console.warn('[DSL] LanguageTool skipped:', err?.message);
+    return { ...offline, isOnline: false };
+  }
 }
 
 async function lintWriting(text) {
@@ -2094,6 +2132,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         case MESSAGE_TYPES.LINT_WRITING: {
           const result = await lintWriting(message.payload?.text);
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.CHECK_WRITING: {
+          if (!isExtensionPageSender(sender)) throw new Error('Not allowed');
+          const result = await checkWriting(message.payload?.text);
           sendResponse({ ok: true, data: result });
           break;
         }

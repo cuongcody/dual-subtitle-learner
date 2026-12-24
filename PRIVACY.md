@@ -17,8 +17,8 @@ Dual Subtitle Learner for YouTube ("the Extension") displays bilingual subtitles
    - When you click a word, that word is sent to look up its translation, pronunciation and definition. Its sentence is also sent for translation, or to your AI provider if you use one.
    - English words in the captions are sent to look up their pronunciation when "Show pronunciation above words" is on.
 3. **Text in the Write tab (only when you press "Fix it")**
-   - With your own Gemini or Claude key selected, your text is sent to that provider. If the request fails, the free check below is used.
-   - Otherwise, grammar and spelling are checked inside your browser, and the corrected text is sent to the free translation service.
+   - If you choose Claude or Gemini, your text is sent to that provider using your own key. If the request fails, the free check below is used.
+   - If you choose Free, your text is checked inside your browser and, when it is in English, also sent to LanguageTool. The corrected text is sent to the free translation service.
    - Your last text and its result are kept in the browser's memory until you close the browser. They are never synced. If you save a word, the sentence it came from is saved with it.
 4. **Other websites (off by default)**
    - The Extension works on websites other than YouTube only if you turn on a tool under "On other websites" and allow access in your browser. You can remove that access at any time.
@@ -42,6 +42,7 @@ To provide translations and definitions, the Extension sends caption text, the v
 - **Google Translate** (`https://translate.googleapis.com`) — word lookup, and subtitles when you select it or when another engine is unavailable. See Google's Privacy Policy: https://policies.google.com/privacy
 - **Microsoft Translate** (`https://edge.microsoft.com`, `https://api-edge.cognitive.microsofttranslator.com`) — the default subtitle translation engine.
 - **Free Dictionary API** (`https://api.dictionaryapi.dev`) — for English IPA phonetics, audio pronunciation URLs, and definitions.
+- **LanguageTool** (`https://api.languagetool.org`) — grammar and spelling, only for English text you check with "Free" in the Write tab. See LanguageTool's Privacy Policy: https://languagetool.org/legal/privacy
 - **Datamuse API** (`https://api.datamuse.com`) — for English pronunciation.
 - **Google Gemini API** (`https://generativelanguage.googleapis.com`) — *optional, only if you select Gemini AI and enter your own API key in Settings*, including the sentence you ask to have explained with 🧠 Explain grammar.
 - **Anthropic Claude API** (`https://api.anthropic.com`) — *optional, only if you select Claude AI and enter your own API key in Settings*, including the sentence you ask to have explained with 🧠 Explain grammar.

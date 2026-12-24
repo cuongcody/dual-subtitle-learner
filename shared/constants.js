@@ -30,6 +30,7 @@
     claudeApiKey: '',
     claudeModel: 'claude-haiku-5-5',
     claudeCustomModel: '',
+    writingEngine: '', // '' follows the translation engine | 'free' | 'claude' | 'gemini'
     pageCheckerEnabled: false,
     pageHighlightEnabled: false
   };
@@ -133,6 +134,7 @@
     TEST_PROVIDER: 'DSL_TEST_PROVIDER',
     EXPLAIN_GRAMMAR: 'DSL_EXPLAIN_GRAMMAR',
     LINT_WRITING: 'DSL_LINT_WRITING',
+    CHECK_WRITING: 'DSL_CHECK_WRITING',
     FIX_SENTENCE: 'DSL_FIX_SENTENCE',
     GET_PAGE_TOOLS_CONFIG: 'DSL_GET_PAGE_TOOLS_CONFIG',
     AUTH_REGISTER: 'DSL_AUTH_REGISTER',
