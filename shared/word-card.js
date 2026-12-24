@@ -63,7 +63,10 @@
     const btn = createTextElement('button', className, text);
     btn.type = 'button';
     btn.setAttribute('aria-label', label);
-    btn.addEventListener('click', onClick);
+    btn.addEventListener('click', (event) => {
+      // Only a real press counts: a website must not be able to save words for the user
+      if (event.isTrusted) onClick();
+    });
     return btn;
   }
 
@@ -138,7 +141,7 @@
       event.stopPropagation();
       onClose();
     });
-    host.attachShadow({ mode: 'open' }).append(styleEl, card);
+    host.attachShadow({ mode: 'closed' }).append(styleEl, card);
     return host;
   }
 

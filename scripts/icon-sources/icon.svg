@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+<defs><filter id="p" filterUnits="userSpaceOnUse" x="0" y="0" width="128" height="128"><feTurbulence type="fractalNoise" baseFrequency=".09" numOctaves="2" seed="4"/><feDisplacementMap in="SourceGraphic" scale="1.8"/></filter><clipPath id="k"><rect x="4" y="4" width="120" height="120" rx="29"/></clipPath></defs>
+<g clip-path="url(#k)"><rect width="128" height="128" fill="#fffdf5"/>
+<g filter="url(#p)" fill="none" stroke="#2b2b33" stroke-linecap="round" stroke-linejoin="round">
+<path d="M22 56C21 92 40 116 64 116s43-24 42-60" stroke-width="3.2"/>
+<path d="M21 60c-6-1-7 5-6 10s5 8 8 7M107 60c6-1 7 5 6 10s-5 8-8 7" stroke-width="2.6"/>
+<path d="M19 58C12 28 34 10 64 10s52 18 45 48l-6-16-5 7-6-13-7 9-7-12-8 10-8-11-7 11-8-10-6 12-8-9-6 13-6-8z" fill="#2b2b33" stroke-width="2.4"/>
+<path d="M30 28l8-9M40 27l9-11M52 24l7-9M65 24l5-9M77 25l5-7M88 29l4-6" stroke="#8b8b98" stroke-width="1.6"/>
+<path d="M33 51l17-2M78 49l17 2" stroke-width="3.4"/>
+<path d="M62 78c-3 7-4 9 1 10h4" stroke-width="2.4"/>
+<path d="M50 101c9 5 19 5 28 0" stroke-width="3.2"/>
+<path d="M29 91l6 8M34 88l7 10M94 88l-6 10M99 91l-5 8" stroke="#a4a4b0" stroke-width="1.5"/>
+<path d="M56 66q8-6 16 0M28 66l-7-4M100 66l7-4" stroke-width="3.4"/></g>
+<g fill="none" stroke-linecap="round" filter="url(#p)"><path d="M53.4 60.3A14.5 14.5 0 1 0 53.4 80.7" stroke="#dc2626" stroke-width="6.5"/><path d="M96.4 60.3A14.5 14.5 0 1 0 96.4 80.7" stroke="#16a34a" stroke-width="6.5"/></g>
+<circle cx="43" cy="70.5" r="3" fill="#2b2b33"/><circle cx="86" cy="70.5" r="3" fill="#2b2b33"/></g>
+<rect x="5.5" y="5.5" width="117" height="117" rx="27.5" fill="none" stroke="#16a34a" stroke-width="3"/></svg>

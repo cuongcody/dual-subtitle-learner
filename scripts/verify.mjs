@@ -305,11 +305,13 @@ assert.equal(writingUtils.getSentenceAt('I agree. He has it!\nBye', 21), 'Bye');
 assert.equal(writingUtils.getSentenceAt('no punctuation', 3), 'no punctuation');
 
 // 13. Service worker: explainGrammar (own-key AI grammar breakdown)
-function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint = null }) {
-  const store = { dsl_settings: settings };
+function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint = null, vocabulary = [] }) {
+  const store = { dsl_settings: settings, dsl_vocabulary: vocabulary };
   const context = {
     console: { warn() {}, error() {}, log() {} },
     URL,
+    setTimeout: () => 0,
+    clearTimeout() {},
     URLSearchParams,
     AbortSignal,
     DSL_WRITING_UTILS: writingUtils,
@@ -325,7 +327,7 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint =
       scripting: pageAccess.scripting,
       storage: {
         onChanged: { addListener() {} },
-        local: { get: async (key) => ({ [key]: store[key] }), set: async () => {} },
+        local: { get: async (key) => ({ [key]: store[key] }), set: async (values) => { Object.assign(store, values); } },
         session: { get: async () => ({}), set: async () => {} }
       }
     }
@@ -504,9 +506,21 @@ for (const url of ['https://evil.example/', 'https://www.youtube.com.evil.exampl
 assert.equal((await swPages.sendFrom('https://m.youtube.com/watch', 'DSL_GET_VOCABULARY')).ok, true);
 assert.equal((await swPages.sendFrom('chrome-extension://test/popup.html', 'DSL_GET_VOCABULARY')).ok, true);
 const pageConfig = await swPages.sendFrom('https://news.example/', 'DSL_GET_PAGE_TOOLS_CONFIG');
-assert.deepEqual(Object.keys(pageConfig.data).sort(), ['isCheckerOn', 'isHighlightOn', 'targetLang', 'words'], 'no keys or tokens');
+assert.deepEqual(Object.keys(pageConfig.data).sort(), ['isCheckerOn', 'isHighlightOn', 'savedWords', 'targetLang', 'words'], 'no keys or tokens');
 await swPages.sendFrom('https://bank.example/', 'DSL_LOOKUP_WORD', { word: 'balance', contextSentence: 'SECRET sentence' });
 assert.ok(lookupUrls.length > 0 && lookupUrls.every((url) => !url.includes('SECRET')), 'only the word leaves the page');
+
+// 13d. Service worker: saving a word again from outside YouTube
+const swSave = loadServiceWorker({
+  settings: { targetLang: 'ja' },
+  fetchImpl: geminiReply('{}'),
+  vocabulary: [{ id: '1', word: 'run', normalized: 'run', targetLang: 'vi', videoId: 'abc', videoTitle: 'T', timestamp: 9, srsLevel: 2 }]
+});
+const popupUrl = 'chrome-extension://test/popup.html';
+const wordsForJapanese = (await swSave.sendFrom('https://news.example/', 'DSL_GET_PAGE_TOOLS_CONFIG')).data;
+assert.deepEqual([[...wordsForJapanese.words], [...wordsForJapanese.savedWords]], [['run'], []], 'saved per target language');
+const resaved = (await swSave.sendFrom(popupUrl, 'DSL_SAVE_WORD', { word: 'run', targetLang: 'vi', contextSentence: 'New' })).data.saved;
+assert.deepEqual([resaved.videoId, resaved.timestamp, resaved.srsLevel, resaved.contextSentence], ['abc', 9, 2, 'New']);
 
 // 14. Service worker: first-login migration helpers
 assert.deepEqual({ ...swGrammar.parseLegacyVideoCacheKey('UF8uR6Z6KLc|microsoft|vi') }, {

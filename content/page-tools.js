@@ -2,7 +2,7 @@
   const { MESSAGE_TYPES } = globalThis.DSL_CONSTANTS;
   const { buildVocabularyPattern, getSentenceAt } = globalThis.DSL_WRITING_UTILS;
   const { createWordCard, buildVocabularyEntry } = globalThis.DSL_WORD_CARD;
-  const { createPageLayer, placeCardNear } = globalThis.DSL_PAGE_LAYER;
+  const { createPageLayer } = globalThis.DSL_PAGE_LAYER;
   const { startWritingChecker } = globalThis.DSL_WRITING_CHECKER;
 
   const HIGHLIGHT_NAME = 'dsl-vocabulary';
@@ -14,14 +14,16 @@
   const SINGLE_WORD = /^[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*$/u;
   const SKIPPED_ELEMENTS =
     'script, style, noscript, textarea, input, select, code, pre, [contenteditable]:not([contenteditable="false"])';
+  const CODE_ELEMENTS = new Set(['SCRIPT', 'STYLE', 'NOSCRIPT']);
   const TEXT_BLOCKS = 'p, li, td, th, dd, dt, blockquote, figcaption, h1, h2, h3, h4, h5, h6, div, section, article, body';
   const LAYER_STYLES = '.word-card { position: fixed; width: min(320px, calc(100vw - 16px)); pointer-events: auto; }';
 
   const canHighlight = typeof Highlight !== 'undefined' && Boolean(CSS.highlights);
 
-  let config = { isCheckerOn: false, isHighlightOn: false, targetLang: 'vi', words: [] };
+  let config = { isCheckerOn: false, isHighlightOn: false, targetLang: 'vi', words: [], savedWords: [] };
   let pageObserver = null;
   let rescanTimer = 0;
+  let hasHiddenChanges = false;
   let scanId = 0;
   let layer = null;
   let cardHost = null;
@@ -32,7 +34,7 @@
     // After an extension update this page still runs the old script, which can no longer talk to it
     if (!chrome.runtime?.id) {
       stopPageTools();
-      throw new Error('Reload this page to keep using Dual Subtitle.');
+      throw new Error('The extension was updated.');
     }
     const res = await chrome.runtime.sendMessage({ type, payload });
     if (!res?.ok) throw new Error(res?.error || 'Something went wrong. Try again.');
@@ -57,6 +59,8 @@
   }
 
   function createMatchRanges(node, pattern) {
+    // Checked first: pages can hold huge scripts, and searching them would freeze the page
+    if (CODE_ELEMENTS.has(node.parentNode?.nodeName)) return [];
     const matches = [...node.data.matchAll(pattern)];
     if (matches.length === 0 || !isReadableNode(node)) return [];
     return matches.map((match) => {
@@ -91,6 +95,7 @@
 
   function scheduleRescan() {
     // Not restarted by later changes, so a page that never stops changing still gets rescanned
+    hasHiddenChanges = document.hidden;
     if (rescanTimer || document.hidden) return;
     rescanTimer = setTimeout(() => {
       rescanTimer = 0;
@@ -127,13 +132,14 @@
     cardHost = null;
   }
 
-  function showWordCard(box, options) {
+  function showWordCard(anchor, options) {
     layer ??= createPageLayer(LAYER_STYLES);
+    layer.attachNear(anchor.element);
     cardHost?.remove();
     cardHost = createWordCard({ onClose: closeWordCard, ...options });
     cardHost.className = 'word-card';
     layer.root.append(cardHost);
-    placeCardNear(cardHost, box);
+    layer.placeCardNear(cardHost, anchor.box);
   }
 
   function speakWord(word, audioUrl) {
@@ -151,7 +157,7 @@
   }
 
   function isWordSaved(word) {
-    return config.words.some((saved) => saved.toLowerCase() === word.toLowerCase());
+    return config.savedWords.includes(word.toLowerCase());
   }
 
   async function saveWord(info, contextSentence) {
@@ -159,6 +165,7 @@
       const entry = buildVocabularyEntry(info, { targetLang: config.targetLang, contextSentence });
       await requestBackground(MESSAGE_TYPES.SAVE_WORD, entry);
       config.words.unshift(info.word);
+      config.savedWords.push(info.word.toLowerCase());
       highlightSavedWords();
       return true;
     } catch {
@@ -167,20 +174,21 @@
   }
 
   async function lookUpSelectedWord(event) {
-    if (!config.isHighlightOn) return;
+    // A website can fake a double-click to look words up in the user's name
+    if (!config.isHighlightOn || !event.isTrusted) return;
     const selected = getSelectedWord(event);
     if (!selected) return;
 
     closeWordCard();
     const id = lookupId;
     const { word, range } = selected;
-    const box = range.getBoundingClientRect();
+    const anchor = { element: range.startContainer.parentElement, box: range.getBoundingClientRect() };
     const contextSentence = getSentenceAround(range);
-    showWordCard(box, { word, status: 'Looking up…', onSpeak: () => speakWord(word) });
+    showWordCard(anchor, { word, status: 'Looking up…', onSpeak: () => speakWord(word) });
     try {
       const info = await requestBackground(MESSAGE_TYPES.LOOKUP_WORD, { word, targetLang: config.targetLang });
       if (id !== lookupId) return;
-      showWordCard(box, {
+      showWordCard(anchor, {
         word,
         info,
         isSaved: isWordSaved(word),
@@ -188,12 +196,12 @@
         onSave: () => saveWord(info, contextSentence)
       });
     } catch (err) {
-      if (id === lookupId) showWordCard(box, { word, status: err.message, onSpeak: () => speakWord(word) });
+      if (id === lookupId) showWordCard(anchor, { word, status: err.message, onSpeak: () => speakWord(word) });
     }
   }
 
   function closeCardOnOutsideClick(event) {
-    if (cardHost && !event.composedPath().includes(cardHost)) closeWordCard();
+    if (cardHost && !event.composedPath().includes(layer.host)) closeWordCard();
   }
 
   function closeCardOnEscape(event) {
@@ -223,7 +231,8 @@
     if (isWordListChanged || isHighlightChanged) highlightSavedWords();
     if (pageObserver || !canHighlight) return;
     pageObserver = new MutationObserver(scheduleRescan);
-    pageObserver.observe(document.body, { childList: true, characterData: true, subtree: true });
+    // Not <body>: some websites replace it when moving to another page
+    pageObserver.observe(document.documentElement, { childList: true, characterData: true, subtree: true });
   }
 
   function stopHighlights() {
@@ -244,6 +253,11 @@
   function refreshOnReturn() {
     // Words saved or tools switched off elsewhere should show up when the user comes back
     refreshConfig().catch(() => {});
+    if (hasHiddenChanges && pageObserver) scheduleRescan();
+  }
+
+  function refreshOnToolsChange(message) {
+    if (message?.type === MESSAGE_TYPES.PAGE_TOOLS_CHANGED) refreshOnReturn();
   }
 
   function stopPageTools() {
@@ -266,6 +280,7 @@
     document.addEventListener('pointerdown', closeCardOnOutsideClick, true);
     document.addEventListener('keydown', closeCardOnEscape, true);
     window.addEventListener('scroll', closeWordCard, { capture: true, passive: true });
+    chrome.runtime.onMessage.addListener(refreshOnToolsChange);
     refreshOnReturn();
   }
 

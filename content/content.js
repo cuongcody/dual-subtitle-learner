@@ -1421,7 +1421,7 @@
     helpBtn.type = 'button';
     helpBtn.className = 'dsl-help-pill';
     helpBtn.textContent = '?';
-    helpBtn.setAttribute('aria-label', 'Dual Subtitle shortcuts');
+    helpBtn.setAttribute('aria-label', 'Watchword CC shortcuts');
     helpBtn.addEventListener('click', (event) => {
       event.stopPropagation();
       helpWrap.classList.toggle('is-open');

@@ -1,4 +1,6 @@
-# Using Dual Subtitle Learner on a phone or a TV
+# Using Watchword CC on a phone or a TV
+
+The Xcode project and app are still called "Dual Subtitle Learner", so existing signing settings keep working.
 
 Last checked: 2026-12-17, with version 1.7.0 plus the phone layout from the `feat/phone-layout` branch.
 
@@ -33,7 +35,7 @@ cp manifest.json "$R/manifest.json"
 grep '"version"' "$R/manifest.json"
 ```
 
-From version 1.11.0 the extension needs the `vendor` folder. If your Xcode project was made before that, add it once: drag `Resources/vendor` into the **Dual Subtitle Learner Extension** group in Xcode, choose **Create folder references**, and tick the extension target. Without it, the extension won't start.
+From version 2.0.0 the extension needs the `vendor` folder. If your Xcode project was made before that, add it once: drag `Resources/vendor` into the **Dual Subtitle Learner Extension** group in Xcode, choose **Create folder references**, and tick the extension target. Without it, the extension won't start.
 
 Don't use `scripts/convert-ios-safari.sh` for updates. It deletes and regenerates the whole `ios-safari/` folder, including the signing settings, and that folder isn't in git.
 
@@ -53,8 +55,8 @@ With a free Apple ID, the app stops opening after 7 days, so repeat step 4. A pa
 ### 1.3 Turn the extension on in Safari
 
 1. In Safari on the iPhone, open `https://m.youtube.com`.
-2. Tap the page-menu button at the left of the address bar, then **Manage Extensions**. Turn on **Dual Subtitle Learner for YouTube** and tap ✓.
-3. Open the menu again and tap **Dual Subtitle Learner for YouTube**.
+2. Tap the page-menu button at the left of the address bar, then **Manage Extensions**. Turn on **Watchword CC** and tap ✓.
+3. Open the menu again and tap **Watchword CC**.
    - When asked about `m.youtube.com`, choose **Always Allow…** (on your own phone), or **Allow for One Day**.
    - This also opens the settings popup (target language, translation engine, font size, vocabulary).
 

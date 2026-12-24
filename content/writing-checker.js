@@ -1,6 +1,6 @@
 (() => {
   const { shiftIssues } = globalThis.DSL_WRITING_UTILS;
-  const { createPageLayer, placeCardNear } = globalThis.DSL_PAGE_LAYER;
+  const { createPageLayer } = globalThis.DSL_PAGE_LAYER;
 
   const CHECK_DELAY_MS = 600;
   const WATCH_INTERVAL_MS = 500;
@@ -127,12 +127,9 @@
     mirror.className = 'mirror';
     const styles = getComputedStyle(field);
     for (const name of MIRRORED_STYLES) mirror.style.setProperty(name, styles.getPropertyValue(name));
-    const box = field.getBoundingClientRect();
     const scrollbarWidth =
       field.offsetWidth - field.clientWidth - parseFloat(styles.borderLeftWidth) - parseFloat(styles.borderRightWidth);
     mirror.style.boxSizing = 'border-box';
-    mirror.style.left = `${box.left}px`;
-    mirror.style.top = `${box.top}px`;
     mirror.style.width = `${field.offsetWidth - scrollbarWidth}px`;
     mirror.style.height = `${field.offsetHeight}px`;
     // A trailing line break only takes up space when something follows it
@@ -249,7 +246,8 @@
    * Returns a function that stops the checker.
    */
   function startWritingChecker({ lintText }) {
-    const { host, root } = createPageLayer(LAYER_STYLES);
+    const layer = createPageLayer(LAYER_STYLES);
+    const { host, root } = layer;
     const ignored = new Set();
     let field = null;
     let fieldText = '';
@@ -260,6 +258,7 @@
     let watchTimer = 0;
     let drawFrame = 0;
     let checkId = 0;
+    let fieldPosition = '';
     let isComposing = false; // the text is unfinished while composing Vietnamese, Japanese…
 
     const resizeObserver = new ResizeObserver(() => scheduleDraw());
@@ -269,6 +268,8 @@
     }
 
     function closeCard() {
+      // Removing a focused button would drop the focus and end the check
+      if (card?.contains(root.activeElement)) field?.focus({ preventScroll: true });
       card?.remove();
       card = null;
     }
@@ -282,6 +283,8 @@
       if (isTextarea(field)) {
         const mirror = createMirror(field);
         root.append(mirror);
+        const fieldBox = field.getBoundingClientRect();
+        layer.placeAt(mirror, fieldBox.left, fieldBox.top);
         mirror.scrollTop = field.scrollTop;
         const parts = [{ node: mirror.firstChild, start: 0, end: fieldText.length }];
         const boxes = getIssueBoxes(parts);
@@ -306,8 +309,7 @@
       const underline = document.createElement('div');
       underline.className = 'underline';
       underline.classList.toggle('is-spelling', SPELLING_KINDS.has(issue.kind));
-      underline.style.left = `${left}px`;
-      underline.style.top = `${box.bottom - 2}px`;
+      layer.placeAt(underline, left, box.bottom - 2);
       underline.style.width = `${right - left}px`;
       return underline;
     }
@@ -318,8 +320,7 @@
         openCard(issues, badge.getBoundingClientRect());
       });
       badge.setAttribute('aria-label', label);
-      badge.style.right = `${window.innerWidth - visible.right + 18}px`;
-      badge.style.top = `${visible.bottom - 28}px`;
+      layer.placeAt(badge, visible.right - 40, visible.bottom - 28);
       return badge;
     }
 
@@ -331,6 +332,7 @@
         leaveField();
         return;
       }
+      fieldPosition = getFieldPosition();
       const visible = getVisibleBox(field);
       if (!issues.length || visible.right <= visible.left || visible.bottom <= visible.top) return;
       drawnBoxes = measureIssues();
@@ -360,6 +362,21 @@
       scheduleDraw();
     }
 
+    function getFieldPosition() {
+      const { left, top } = field.getBoundingClientRect();
+      return `${left},${top}`;
+    }
+
+    /** Sites can change, move or lock a field without any event, for example after sending a message. */
+    function watchForSilentChanges() {
+      if (!isCheckable(field)) {
+        leaveField();
+        return;
+      }
+      handleTextChange();
+      if (issues.length && getFieldPosition() !== fieldPosition) scheduleDraw();
+    }
+
     function handleTextChange() {
       if (!field || isComposing) return;
       const text = getFieldText(field);
@@ -383,7 +400,7 @@
 
     function applyFix(issue, replacement) {
       closeCard();
-      const isUnchanged = field && getFieldText(field) === fieldText;
+      const isUnchanged = field && isCheckable(field) && getFieldText(field) === fieldText;
       if (isUnchanged) fixIssue(field, issue, replacement);
       checkField();
     }
@@ -427,7 +444,7 @@
       note.textContent = 'Checked on your device';
       card.append(...shownIssues.map(createIssueRow), note);
       root.append(card);
-      placeCardNear(card, box);
+      layer.placeCardNear(card, box);
     }
 
     function openCardAtPointer(event) {
@@ -450,8 +467,8 @@
       leaveField();
       field = nextField;
       resizeObserver.observe(field);
-      // Sites can empty or replace a field without any event, for example after sending a message
-      watchTimer = setInterval(handleTextChange, WATCH_INTERVAL_MS);
+      layer.attachNear(field);
+      watchTimer = setInterval(watchForSilentChanges, WATCH_INTERVAL_MS);
       checkField();
     }
 
@@ -469,7 +486,7 @@
     }
 
     function leaveOnFocusOut(event) {
-      if (event.relatedTarget !== host) leaveField();
+      if (event.relatedTarget !== host && event.relatedTarget !== field) leaveField();
     }
 
     function closeCardOnEscape(event) {

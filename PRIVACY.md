@@ -1,10 +1,10 @@
-# Privacy Policy for Dual Subtitle Learner for YouTube
+# Privacy Policy for Watchword CC
 
 Last updated: December 24, 2026
 
 ## Overview
 
-Dual Subtitle Learner for YouTube ("the Extension") displays bilingual subtitles on YouTube and helps you look up and save vocabulary words. It works without an account. If you choose to create one, your vocabulary and video transcripts sync to our server so you can use them on your other devices. We do not track your browsing activity.
+Watchword CC ("the Extension", formerly Dual Subtitle Learner for YouTube) displays bilingual subtitles on YouTube and helps you look up and save vocabulary words. It works without an account. If you choose to create one, your vocabulary and video transcripts sync to our server so you can use them on your other devices. We do not track your browsing activity.
 
 ## What Data Is Processed
 
@@ -23,7 +23,7 @@ Dual Subtitle Learner for YouTube ("the Extension") displays bilingual subtitles
 4. **Other websites (off by default)**
    - The Extension works on websites other than YouTube only if you turn on a tool under "On other websites" and allow access in your browser. You can remove that access at any time.
    - "Check my writing" reads the text box you are typing in and checks it inside your browser. The text is never sent anywhere or stored. Password, search and other single-line fields are never read.
-   - "Highlight my saved words" compares the text on the page with your vocabulary inside your browser. When you double-click a word, only that word is sent to the dictionary and translation services.
+   - "Highlight my saved words" compares the text on the page with your vocabulary inside your browser. When you double-click a word, only that word is sent to the dictionary and translation services. Because of how browsers draw highlights, a website you visit could detect which words on its own page are highlighted.
    - If you press "Save to vocabulary", the word and the sentence around it are saved, and synced if you have an account. Nothing is saved automatically on other websites.
 5. **Account and sync data (only if you create an account)**
    - Your email address and password, sent over HTTPS to register and sign in.
@@ -44,8 +44,8 @@ To provide translations and definitions, the Extension sends caption text, the v
 - **Free Dictionary API** (`https://api.dictionaryapi.dev`) — for English IPA phonetics, audio pronunciation URLs, and definitions.
 - **LanguageTool** (`https://api.languagetool.org`) — grammar and spelling, only for English text you check with "Free" in the Write tab. See LanguageTool's Privacy Policy: https://languagetool.org/legal/privacy
 - **Datamuse API** (`https://api.datamuse.com`) — for English pronunciation.
-- **Google Gemini API** (`https://generativelanguage.googleapis.com`) — *optional, only if you select Gemini AI and enter your own API key in Settings*, including the sentence you ask to have explained with 🧠 Explain grammar.
-- **Anthropic Claude API** (`https://api.anthropic.com`) — *optional, only if you select Claude AI and enter your own API key in Settings*, including the sentence you ask to have explained with 🧠 Explain grammar.
+- **Google Gemini API** (`https://generativelanguage.googleapis.com`) — *optional, only if you select Gemini and enter your own API key*, including text you check with Gemini in the Write tab and sentences you ask to have explained with 🧠 Explain grammar.
+- **Anthropic Claude API** (`https://api.anthropic.com`) — *optional, only if you select Claude and enter your own API key*, including text you check with Claude in the Write tab and sentences you ask to have explained with 🧠 Explain grammar.
 - **Private Cloud AI** (`https://cuongcody.online`) — *optional, only if you select a Cloud engine and enter its access password*. Our server passes the captions, video title and looked-up words to Claude or Gemini.
 - **Your browser's speech recognition service** — *only when you press 🎤*. Audio is processed by the browser vendor (Chrome and Edge send it to Google's / Microsoft's speech service; Safari uses Apple's). The Extension only receives the recognized text, uses it to compute the score locally, and does not store it.
 

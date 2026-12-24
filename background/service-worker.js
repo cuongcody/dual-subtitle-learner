@@ -77,6 +77,7 @@ const MESSAGE_TYPES = {
   CHECK_WRITING: 'DSL_CHECK_WRITING',
   FIX_SENTENCE: 'DSL_FIX_SENTENCE',
   GET_PAGE_TOOLS_CONFIG: 'DSL_GET_PAGE_TOOLS_CONFIG',
+  PAGE_TOOLS_CHANGED: 'DSL_PAGE_TOOLS_CHANGED',
   AUTH_REGISTER: 'DSL_AUTH_REGISTER',
   AUTH_LOGIN: 'DSL_AUTH_LOGIN',
   AUTH_LOGOUT: 'DSL_AUTH_LOGOUT',
@@ -414,7 +415,7 @@ async function translateWithGemini({ text, targetLang, previousLines, videoTitle
   const chosenModel = model || 'gemini-3.8-flash';
   const prompt = buildSubtitlePrompt({ text, targetLang, previousLines, videoTitle });
 
-  const response = await fetchGeminiGenerate({ model: chosenModel, apiKey, prompt, maxOutputTokens: 200 });
+  const response = await fetchGeminiGenerate({ model: chosenModel, apiKey, prompt, maxOutputTokens: 1000 });
 
   if (!response.ok) {
     const errText = await response.text().catch(() => '');
@@ -1153,7 +1154,7 @@ async function fixSentence({ text, targetLang, provider }) {
     text: cleanText,
     targetLang: targetLang || settings.targetLang || 'vi'
   });
-  const raw = await requestOwnKeyAi({ provider, settings, prompt, maxOutputTokens: 4000 });
+  const raw = await requestOwnKeyAi({ provider, settings, prompt, maxOutputTokens: 8000 });
   const result = normalizeSentenceFix(extractJsonObject(raw));
   if (!result) {
     throw new Error('AI returned an unreadable answer. Try again.');
@@ -1614,6 +1615,10 @@ async function saveWord(entry) {
     for (const key of ['srsLevel', 'nextReviewAt', 'lastReviewedAt']) {
       if (previous[key] !== undefined) record[key] = previous[key];
     }
+    // Saves from the Write tab or a web page have no video; keep the link to the original one
+    if (!record.videoId && previous.videoId) {
+      for (const key of ['videoId', 'videoTitle', 'timestamp']) record[key] = previous[key];
+    }
   }
 
   if (existingIndex >= 0) {
@@ -2041,7 +2046,18 @@ function schedulePageToolsSyncOnSettingsChange(changes, areaName) {
   const hasChanged = ['pageCheckerEnabled', 'pageHighlightEnabled'].some(
     (name) => Boolean(change.oldValue?.[name]) !== Boolean(change.newValue?.[name])
   );
-  if (hasChanged) schedulePageToolsSync();
+  if (!hasChanged) return;
+  schedulePageToolsSync();
+  notifyOpenPages().catch(() => {});
+}
+
+/** Pages already open keep their script, so tell them to start or stop right away. */
+async function notifyOpenPages() {
+  const tabs = await chrome.tabs.query({});
+  for (const tab of tabs) {
+    // Tabs without our script reject the message
+    chrome.tabs.sendMessage(tab.id, { type: MESSAGE_TYPES.PAGE_TOOLS_CHANGED }).catch(() => {});
+  }
 }
 
 // Chrome drops registered scripts on every extension update, so onInstalled registers them again
@@ -2053,11 +2069,14 @@ chrome.storage.onChanged.addListener(schedulePageToolsSyncOnSettingsChange);
 
 async function getPageToolsConfig() {
   const [settings, vocabulary] = await Promise.all([getSettings(), getVocabulary()]);
+  const savedWords = vocabulary.filter((item) => item.targetLang === settings.targetLang);
   return {
     isCheckerOn: settings.pageCheckerEnabled,
     isHighlightOn: settings.pageHighlightEnabled,
     targetLang: settings.targetLang,
-    words: vocabulary.slice(0, MAX_PAGE_WORDS).map((item) => item.word)
+    words: vocabulary.slice(0, MAX_PAGE_WORDS).map((item) => item.word),
+    // Only these count as saved: a word can be saved once per target language
+    savedWords: savedWords.map((item) => item.normalized)
   };
 }
 

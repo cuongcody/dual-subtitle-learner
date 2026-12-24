@@ -1,6 +1,8 @@
 🌐 **English** | [Tiếng Việt](README.vi.md)
 
-# Dual Subtitle Learner for YouTube
+# Watchword CC
+
+*Formerly Dual Subtitle Learner for YouTube.*
 
 A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave, Opera, Vivaldi, Firefox (Desktop & Android), and Safari (macOS & iOS/iPadOS)** that displays **dual subtitles** on YouTube with **Standard IPA phonetics**, **Karaoke word highlight**, **0ms background pre-translation**, and **click-to-lookup vocabulary learning**.
 

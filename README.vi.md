@@ -1,6 +1,8 @@
 🌐 [English](README.md) | **Tiếng Việt**
 
-# Dual Subtitle Learner cho YouTube
+# Watchword CC
+
+*Tên cũ: Dual Subtitle Learner cho YouTube.*
 
 Tiện ích mở rộng đa trình duyệt (Manifest V3) hỗ trợ **Chrome, Microsoft Edge, Brave, Opera, Vivaldi, Firefox (Desktop & Android) và Safari (macOS & iOS/iPadOS)** — hiển thị **phụ đề song ngữ** trực tiếp trên YouTube kèm **phiên âm IPA**, **Karaoke highlight từng từ**, **dịch trước 0ms** và **sổ từ vựng ôn tập**.
 

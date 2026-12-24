@@ -253,8 +253,10 @@
   }
 
   async function togglePageTool(settingName, isOn) {
+    // Without site access both tools show as off, so granting it must not revive the other one
+    const otherToolsOff = state.hasSiteAccess ? {} : { pageCheckerEnabled: false, pageHighlightEnabled: false };
     // Saved before asking: the permission prompt can close this popup, and code after it would never run
-    saveSettings({ [settingName]: isOn });
+    saveSettings({ ...otherToolsOff, [settingName]: isOn });
     if (isOn) {
       // Nothing may be awaited before this call, or the browser no longer sees it as a click
       state.hasSiteAccess = await chrome.permissions.request({ origins: PAGE_TOOLS_ORIGINS }).catch(() => false);

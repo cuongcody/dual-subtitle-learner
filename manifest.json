@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "Dual Subtitle Learner for YouTube",
-  "version": "1.12.0",
-  "description": "Display dual subtitles on YouTube, click any word for contextual meanings and phonetics, and save vocabulary as you watch.",
+  "name": "Watchword CC: Dual Subtitles, Vocabulary & Writing",
+  "version": "2.0.0",
+  "description": "Learn a language as you watch, read and write: dual YouTube subtitles, word lookup, saved vocabulary and writing correction.",
   "permissions": [
     "storage",
     "scripting"
@@ -28,7 +28,7 @@
   },
   "action": {
     "default_popup": "popup/popup.html",
-    "default_title": "Dual Subtitle Learner",
+    "default_title": "Watchword CC",
     "default_icon": {
       "16": "icons/icon-16.png",
       "48": "icons/icon-48.png",

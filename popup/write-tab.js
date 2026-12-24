@@ -139,7 +139,7 @@
     els.btnSaveKey.disabled = true;
     els.keyStatus.hidden = false;
     els.keyStatus.classList.remove('is-error');
-    els.keyStatus.textContent = 'Testing the key…';
+    els.keyStatus.textContent = 'Testing the key… Keep this popup open.';
     try {
       await requestBackground(MESSAGE_TYPES.TEST_PROVIDER, {
         provider: engine,
@@ -259,6 +259,10 @@
     return { engine, original: text, issues: [], ...fix };
   }
 
+  function setSuggestionsDisabled(isDisabled) {
+    for (const btn of els.result.querySelectorAll('.write-suggestions button')) btn.disabled = isDisabled;
+  }
+
   function showResultStatus() {
     if (!result) {
       showStatus(NOT_ENGLISH_MESSAGE);
@@ -277,6 +281,8 @@
     const isCurrent = () => id === requestId;
     closeWordCard();
     els.btnFix.disabled = true;
+    // A second fix picked now would be applied to the old text and undo the first one
+    setSuggestionsDisabled(true);
     showStatus('Checking…');
     try {
       const nextResult = await createResult();
@@ -312,6 +318,10 @@
     const text = els.input.value.trim();
     if (!text || text.length > MAX_WRITING_LENGTH) return;
     const engine = getEngine();
+    // The popup can close before the reply: never leave the old result saved under the new text
+    result = null;
+    renderResult();
+    saveDraft();
     runFix(() => (engine === FREE_ENGINE ? fixForFree(text) : fixWithAiOrFree(text, engine)));
   }
 
@@ -511,6 +521,7 @@
       if (!els.btnFix.disabled) fixWriting();
     });
     els.btnFix.addEventListener('click', fixWriting);
+    window.addEventListener('pagehide', saveDraft);
     els.keyProvider.addEventListener('change', syncKeyProvider);
     els.keyForm.addEventListener('submit', saveKey);
     renderEngines();

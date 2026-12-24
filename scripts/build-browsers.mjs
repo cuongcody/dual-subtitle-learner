@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Multi-browser build & packaging script for Dual Subtitle Learner.
+ * Multi-browser build & packaging script for Watchword CC.
  * Generates:
  *   - dist/dual-subtitle-learner-v<VER>-chrome.zip   (Chrome, Brave, Opera, Vivaldi, Arc, Coc Coc)
  *   - dist/dual-subtitle-learner-v<VER>-edge.zip     (Microsoft Edge Add-ons)

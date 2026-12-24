@@ -1,14 +1,14 @@
-# Chrome Web Store Listing — Dual Subtitle Learner for YouTube
+# Chrome Web Store Listing — Watchword CC
 
 > Last Updated: 2026-12-24
 
 ## Store Listing
 
 **Extension Name** [REQUIRED]
-Dual Subtitle Learner for YouTube
+Watchword CC: Dual Subtitles, Vocabulary & Writing
 
 **Short Description** [REQUIRED]
-Display dual subtitles on YouTube, click any word for contextual meanings and phonetics, and save vocabulary as you watch.
+Learn a language as you watch, read and write: dual YouTube subtitles, word lookup, saved vocabulary and writing correction.
 
 **Detailed Description** [REQUIRED]
 Learn new languages naturally while watching YouTube with real-time bilingual subtitles and one-click contextual vocabulary saving.
@@ -33,7 +33,7 @@ How to Use
 Privacy
 No account, no API key, and no tracking required. Your settings and saved vocabulary stay on your device unless you create an optional account to sync words and video transcripts. Caption text and clicked words are sent to translation and dictionary services to display meanings.
 
-Disclaimer: Dual Subtitle Learner for YouTube is an independent tool and is not affiliated with, endorsed by, or sponsored by YouTube or Google.
+Disclaimer: Watchword CC is an independent tool and is not affiliated with, endorsed by, or sponsored by YouTube or Google.
 
 **Category** [REQUIRED]
 Productivity
@@ -125,9 +125,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
-| 1.12.0 | 2026-12-24 | Optional tools for other websites, off by default: on-device English writing checker, saved-word highlights and double-click lookup. | Draft |
-| 1.11.0 | 2026-12-24 | New Write tab: fixes grammar and spelling, explains the changes, translates, and lets you save any word. Free English checking (Harper offline plus LanguageTool), or your own Gemini / Claude key for any language plus formal, casual and clearer versions. | Draft |
-| 1.10.0 | 2026-12-24 | Redesigned popup: Words, Review and Settings tabs, settings in collapsible groups with their current value, remembers the last tab, and better keyboard and dark-mode support. Privacy policy updated for accounts and sync. | Draft |
+| 2.0.0 | 2026-12-24 | New name and logo: Watchword CC (formerly Dual Subtitle Learner). Redesigned popup with grouped settings. New Write tab: fixes grammar and spelling, explains the changes and translates, with a free English check (offline checker plus LanguageTool) or your own Claude / Gemini key for any language and formal, casual and clearer versions. Optional tools for other websites, off by default: on-device writing checker, saved-word highlights and double-click lookup. Privacy policy updated. | Draft |
 | 1.6.1 | 2026-12-16 | Switched IPA lookup to Datamuse CMU Pronouncing Dictionary (134k+ words, no 429 rate-limit) with timeline batch pre-fetching & startup RAM hydration (4,000-word cache), fixed Windows IPA font rendering, and made Popup Settings open instantaneously on Windows. | Draft |
 | 1.6.0 | 2026-12-16 | Added per-word pronunciation guide above English subtitles (Standard IPA default + Auto/Vietnamese/Simple respelling), persistent LRU video translation cache (40 videos, 0ms instant reload), and automatic Microsoft Translate fallback when Cloud/AI is unavailable (auto-recovers on next video when back on allowed network). | Draft |
 | 1.5.0 | 2026-12-16 | Added password-protected Private Cloud AI option (Claude & Gemini keys kept securely on server with Home-IP allowlist; no API key stored in browser). | Draft |
