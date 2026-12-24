@@ -511,6 +511,10 @@ body {
   margin-bottom: var(--space-3);
 }
 
+.write-engines[hidden] {
+  display: none;
+}
+
 .write-actions {
   display: flex;
   align-items: center;
@@ -562,6 +566,11 @@ body {
   justify-content: space-between;
 }
 
+.write-header-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .write-section-header h2 {
   margin: 0;
   font-size: 12px;
@@ -573,6 +582,10 @@ body {
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.write-word-group {
+  white-space: nowrap;
 }
 
 .write-word {
@@ -818,6 +831,11 @@ body {
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.pill:disabled {
+  opacity: 0.5;
+  cursor: default;
 }
 
 .pill.is-active {

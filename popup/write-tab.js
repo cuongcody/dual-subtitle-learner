@@ -1,5 +1,5 @@
 (() => {
-  const { MESSAGE_TYPES, STORAGE_KEYS } = globalThis.DSL_CONSTANTS;
+  const { MESSAGE_TYPES, STORAGE_KEYS, IELTS_BANDS, MAX_IELTS_BANDS } = globalThis.DSL_CONSTANTS;
   const { tokenizeSubtitle } = globalThis.DSL_TEXT_UTILS;
   const { scorePronunciation } = globalThis.DSL_PRACTICE_UTILS;
   const { applyReplacement, applyCertainFixes, pickCertainIssues, getSentenceAt } = globalThis.DSL_WRITING_UTILS;
@@ -10,34 +10,18 @@
   const COPIED_LABEL_MS = 1500;
   const TONE_LABELS = { formal: 'Formal', casual: 'Casual', clearer: 'Clearer' };
   const NOT_ENGLISH_MESSAGE =
-    "This doesn't look like English. The free checker works for English sentences only. " +
-    'Choose Claude or Gemini to fix other languages.';
+    "This doesn't look like English. The free checker works for English sentences only.";
   const FREE_LIMIT_MESSAGE = 'No mistakes found, but the free check can miss some grammar mistakes.';
   const FREE_ENGINE = 'free';
   const AI_ENGINES = {
-    claude: {
-      label: 'Claude',
-      keySetting: 'claudeApiKey',
-      placeholder: 'sk-ant-...',
-      keyUrl: 'https://console.anthropic.com/settings/keys'
-    },
-    gemini: {
-      label: 'Gemini',
-      keySetting: 'geminiApiKey',
-      placeholder: 'AIza...',
-      keyUrl: 'https://aistudio.google.com/apikey'
-    }
+    claude: { label: 'Claude', keySetting: 'claudeApiKey' },
+    gemini: { label: 'Gemini', keySetting: 'geminiApiKey' }
   };
 
   const els = {
     input: document.getElementById('write-input'),
     engines: document.getElementById('write-engines'),
-    keyForm: document.getElementById('write-key-form'),
-    keyProvider: document.getElementById('write-key-provider'),
-    keyLink: document.getElementById('write-key-link'),
-    keyInput: document.getElementById('write-key'),
-    btnSaveKey: document.getElementById('btn-save-write-key'),
-    keyStatus: document.getElementById('write-key-status'),
+    bands: document.getElementById('write-bands'),
     count: document.getElementById('write-count'),
     btnFix: document.getElementById('btn-fix-writing'),
     status: document.getElementById('write-status'),
@@ -81,6 +65,11 @@
     return [FREE_ENGINE, ...Object.keys(AI_ENGINES).filter(hasKey)];
   }
 
+  function getAiHint(purpose) {
+    const hasAi = getAvailableEngines().length > 1;
+    return hasAi ? `Choose an AI above ${purpose}.` : `Add a Claude or Gemini key in Settings ${purpose}.`;
+  }
+
   function getEngine() {
     const { writingEngine, translationProvider } = host.getSettings();
     const available = getAvailableEngines();
@@ -90,74 +79,40 @@
 
   function renderEngines() {
     const activeEngine = getEngine();
-    const available = getAvailableEngines();
-    const buttons = available.map((engine) => {
+    const buttons = getAvailableEngines().map((engine) => {
       const btn = createButton('pill', AI_ENGINES[engine]?.label || 'Free', () => chooseEngine(engine));
       btn.classList.toggle('is-active', engine === activeEngine);
       btn.setAttribute('aria-pressed', String(engine === activeEngine));
       return btn;
     });
-    if (available.length <= Object.keys(AI_ENGINES).length) {
-      const addBtn = createButton('pill', '+ Add AI', () => toggleKeyForm(els.keyForm.hidden));
-      addBtn.setAttribute('aria-expanded', String(!els.keyForm.hidden));
-      buttons.push(addBtn);
-    }
     els.engines.replaceChildren(createElement('span', 'field-note', 'Check with'), ...buttons);
+    renderBands();
+  }
+
+  function renderBands() {
+    els.bands.hidden = getEngine() === FREE_ENGINE;
+    const chosen = host.getSettings().writingBands;
+    const buttons = IELTS_BANDS.map((band) => {
+      const isChosen = chosen.includes(band);
+      const btn = createButton('pill', band.toFixed(1), () => toggleBand(band));
+      btn.classList.toggle('is-active', isChosen);
+      btn.setAttribute('aria-pressed', String(isChosen));
+      btn.disabled = !isChosen && chosen.length >= MAX_IELTS_BANDS;
+      return btn;
+    });
+    els.bands.replaceChildren(createElement('span', 'field-note', 'IELTS band'), ...buttons);
+  }
+
+  function toggleBand(band) {
+    const chosen = host.getSettings().writingBands;
+    const isChosen = chosen.includes(band);
+    host.saveSettings({ writingBands: isChosen ? chosen.filter((other) => other !== band) : [...chosen, band] });
+    // The buttons were drawn again, so keep the keyboard focus on the same one
+    els.bands.querySelectorAll('button')[IELTS_BANDS.indexOf(band)].focus();
   }
 
   function chooseEngine(engine) {
     host.saveSettings({ writingEngine: engine });
-    toggleKeyForm(false);
-  }
-
-  function toggleKeyForm(isOpen) {
-    els.keyForm.hidden = !isOpen;
-    if (isOpen) {
-      const options = Object.keys(AI_ENGINES)
-        .filter((engine) => !hasKey(engine))
-        .map((engine) => new Option(AI_ENGINES[engine].label, engine));
-      els.keyProvider.replaceChildren(...options);
-      els.keyStatus.hidden = true;
-      syncKeyProvider();
-      els.keyInput.focus();
-    }
-    renderEngines();
-  }
-
-  function syncKeyProvider() {
-    const { placeholder, keyUrl } = AI_ENGINES[els.keyProvider.value];
-    els.keyInput.value = '';
-    els.keyInput.placeholder = placeholder;
-    els.keyLink.href = keyUrl;
-  }
-
-  async function saveKey(event) {
-    event.preventDefault();
-    const engine = els.keyProvider.value;
-    const apiKey = els.keyInput.value.trim();
-    if (!apiKey) return;
-    els.btnSaveKey.disabled = true;
-    els.keyStatus.hidden = false;
-    els.keyStatus.classList.remove('is-error');
-    els.keyStatus.textContent = 'Testing the key… Keep this popup open.';
-    try {
-      await requestBackground(MESSAGE_TYPES.TEST_PROVIDER, {
-        provider: engine,
-        apiKey,
-        targetLang: host.getSettings().targetLang
-      });
-      await host.saveSettings({ [AI_ENGINES[engine].keySetting]: apiKey, writingEngine: engine });
-      host.syncSettingsUI();
-      toggleKeyForm(false);
-    } catch (err) {
-      els.keyStatus.classList.add('is-error');
-      const isRefused = /HTTP (400|401|403)/.test(err.message);
-      els.keyStatus.textContent = isRefused
-        ? `${AI_ENGINES[engine].label} did not accept this key. Check it and try again.`
-        : `Could not test the key: ${err.message}`;
-    } finally {
-      els.btnSaveKey.disabled = false;
-    }
   }
 
   // --- Draft: the popup closes on any outside click, so nothing typed may live only in memory ---
@@ -254,6 +209,7 @@
     const fix = await requestBackground(MESSAGE_TYPES.FIX_SENTENCE, {
       text,
       provider: engine,
+      bands: host.getSettings().writingBands,
       targetLang: host.getSettings().targetLang
     });
     return { engine, original: text, issues: [], ...fix };
@@ -265,7 +221,7 @@
 
   function showResultStatus() {
     if (!result) {
-      showStatus(NOT_ENGLISH_MESSAGE);
+      showStatus(`${NOT_ENGLISH_MESSAGE} ${getAiHint('to fix other languages')}`);
       return;
     }
     if (result.aiError) {
@@ -404,11 +360,16 @@
     const changedFlags = getChangedWordFlags(original, text, wordCount);
     let position = 0;
     let wordIndex = 0;
+    let wordGroup = null;
     for (const token of tokens) {
       const wordPosition = position;
       position += token.text.length;
       if (token.type !== 'word') {
-        wrap.append(token.text);
+        // Browsers may break the line after a button, leaving "." alone on the next one
+        const attached = wordGroup ? token.text.match(/^\S*/)[0] : '';
+        wordGroup?.append(attached);
+        wrap.append(token.text.slice(attached.length));
+        wordGroup = null;
         continue;
       }
       const btn = createButton('write-word', token.text, () =>
@@ -416,7 +377,9 @@
       );
       btn.classList.toggle('is-changed', Boolean(changedFlags[wordIndex]));
       wordIndex++;
-      wrap.append(btn);
+      wordGroup = createElement('span', 'write-word-group');
+      wordGroup.append(btn);
+      wrap.append(wordGroup);
     }
     return wrap;
   }
@@ -432,10 +395,23 @@
     return btn;
   }
 
-  function createSectionHeader(title, copyText = '') {
+  function editText(text) {
+    els.input.value = text;
+    syncInputState();
+    saveDraft();
+    els.input.focus();
+    els.input.scrollIntoView({ block: 'center' });
+  }
+
+  function createSectionHeader(title, text = '') {
     const header = createElement('div', 'write-section-header');
     header.append(createElement('h2', '', title));
-    if (copyText) header.append(createCopyButton(copyText));
+    if (!text) return header;
+    const actions = createElement('div', 'write-header-actions');
+    const editBtn = createButton('mini-btn', 'Edit', () => editText(text));
+    editBtn.title = 'Put this in the text box to change it';
+    actions.append(editBtn, createCopyButton(text));
+    header.append(actions);
     return header;
   }
 
@@ -471,10 +447,11 @@
     return item;
   }
 
-  function createVersionItem({ tone, text, translation }) {
+  function createVersionItem({ title, text, translation, notes = [] }) {
     const item = createElement('div', 'write-item');
-    item.append(createSectionHeader(TONE_LABELS[tone], text), createClickableText({ text, translation }));
+    item.append(createSectionHeader(title, text), createClickableText({ text, translation }));
     if (translation) item.append(createElement('p', 'write-translation', translation));
+    item.append(...notes.map((note) => createElement('p', 'field-note', `• ${note}`)));
     return item;
   }
 
@@ -487,7 +464,7 @@
   function renderResult() {
     els.result.replaceChildren();
     if (!result) return;
-    const { engine, original, corrected, changes, versions, issues } = result;
+    const { engine, original, corrected, changes, versions, issues, bands = [] } = result;
     const isAi = Object.hasOwn(AI_ENGINES, engine);
     if (original === corrected && issues.length === 0) {
       els.result.append(createElement('p', 'write-praise', isAi ? '✓ Looks good. No mistakes found.' : FREE_LIMIT_MESSAGE));
@@ -495,8 +472,14 @@
     els.result.append(createCorrectedSection());
     if (issues.length) els.result.append(createListSection('Please check', issues.map(createIssueItem)));
     if (changes.length) els.result.append(createListSection('Why', changes.map(createChangeItem)));
+    if (bands.length) {
+      const items = bands.map((version) => createVersionItem({ title: `Band ${version.band.toFixed(1)}`, ...version }));
+      items.push(createElement('p', 'field-note', 'Written by AI to match each band. Not an official IELTS score.'));
+      els.result.append(createListSection('IELTS versions', items));
+    }
     if (versions.length) {
-      els.result.append(createListSection('Other ways to say it', versions.map(createVersionItem)));
+      const items = versions.map((version) => createVersionItem({ title: TONE_LABELS[version.tone], ...version }));
+      els.result.append(createListSection('Other ways to say it', items));
     }
     els.result.append(createElement('p', 'field-note', getCheckedByText(result)));
   }
@@ -506,7 +489,7 @@
     const checkedBy = isOnline
       ? 'Checked by LanguageTool and the offline checker.'
       : 'Checked by the offline checker only. LanguageTool was not reachable.';
-    return `${checkedBy} Choose Claude or Gemini for formal and casual versions.`;
+    return `${checkedBy} ${getAiHint('for formal, casual and IELTS versions')}`;
   }
 
   function initWriteTab(hostApi) {
@@ -522,8 +505,6 @@
     });
     els.btnFix.addEventListener('click', fixWriting);
     window.addEventListener('pagehide', saveDraft);
-    els.keyProvider.addEventListener('change', syncKeyProvider);
-    els.keyForm.addEventListener('submit', saveKey);
     renderEngines();
     syncInputState();
     restoreDraft().catch(() => {});

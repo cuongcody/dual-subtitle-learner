@@ -48,14 +48,14 @@
     vpsPassword: document.getElementById('vps-password'),
     btnTestVps: document.getElementById('btn-test-vps'),
     vpsTestStatus: document.getElementById('vps-test-status'),
-    aiConfigGemini: document.getElementById('ai-config-gemini'),
+    engineKeyNote: document.getElementById('engine-key-note'),
+    summaryAiKeys: document.getElementById('summary-ai-keys'),
     geminiModel: document.getElementById('gemini-model'),
     geminiCustomModelWrap: document.getElementById('gemini-custom-model-wrap'),
     geminiCustomModel: document.getElementById('gemini-custom-model'),
     geminiApiKey: document.getElementById('gemini-api-key'),
     btnTestGemini: document.getElementById('btn-test-gemini'),
     geminiTestStatus: document.getElementById('gemini-test-status'),
-    aiConfigClaude: document.getElementById('ai-config-claude'),
     claudeModel: document.getElementById('claude-model'),
     claudeCustomModelWrap: document.getElementById('claude-custom-model-wrap'),
     claudeCustomModel: document.getElementById('claude-custom-model'),
@@ -171,8 +171,6 @@
     els.freeConfigChromeAi.hidden = provider !== 'chrome_ai';
     els.aiScopeWrap.hidden = !isAiProvider;
     els.aiConfigVps.hidden = !isVps;
-    els.aiConfigGemini.hidden = provider !== 'gemini';
-    els.aiConfigClaude.hidden = provider !== 'claude';
     els.geminiCustomModelWrap.hidden = els.geminiModel.value !== 'custom';
     els.claudeCustomModelWrap.hidden = els.claudeModel.value !== 'custom';
 
@@ -275,7 +273,19 @@
     globalThis.DSL_WRITE_TAB.renderEngines();
   }
 
+  function renderAiKeyStatus() {
+    const { claudeApiKey, geminiApiKey, translationProvider } = state.settings;
+    const names = { claude: claudeApiKey && 'Claude', gemini: geminiApiKey && 'Gemini' };
+    els.summaryAiKeys.textContent = Object.values(names).filter(Boolean).join(', ') || 'None';
+    const isKeyMissing = names[translationProvider] === '';
+    els.engineKeyNote.hidden = !isKeyMissing;
+    els.engineKeyNote.textContent = isKeyMissing
+      ? 'This engine needs your own key. Add it under AI keys below. Until then, subtitles use a free engine.'
+      : '';
+  }
+
   function renderGroupSummaries() {
+    renderAiKeyStatus();
     els.summaryEngine.textContent = getSelectedLabel(els.translationProvider).split(' (')[0];
     els.summarySubtitles.textContent = getSelectedLabel(els.fontSize);
   }
@@ -979,7 +989,6 @@
     globalThis.DSL_WRITE_TAB.initWriteTab({
       getSettings: () => state.settings,
       saveSettings,
-      syncSettingsUI,
       getVocabulary: () => state.vocabulary,
       speakWord,
       refreshVocabulary: reloadVocabularyFromStorage

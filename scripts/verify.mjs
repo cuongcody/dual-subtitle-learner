@@ -391,7 +391,8 @@ assert.deepEqual(sentenceFix, {
   corrected: 'She goes home.',
   translation: 'Cô ấy về nhà.',
   changes: [{ from: 'go', to: 'goes', why: 'Ngôi thứ ba' }],
-  versions: [{ tone: 'formal', text: 'She returns home.', translation: 'Cô ấy trở về nhà.' }]
+  versions: [{ tone: 'formal', text: 'She returns home.', translation: 'Cô ấy trở về nhà.' }],
+  bands: []
 });
 const fixRequest = grammarRequests.at(-1);
 assert.match(JSON.parse(fixRequest.init.body).contents[0].parts[0].text, /Vietnamese[\s\S]*<text>She go home\.<\/text>/);
@@ -408,6 +409,25 @@ await assert.rejects(
   loadServiceWorker({ settings: { translationProvider: 'microsoft' }, fetchImpl: geminiReply('{}') }).fixSentence({ text: 'Hi', provider: 'gemini' }),
   /own Gemini or Claude/
 );
+
+assert.doesNotMatch(JSON.parse(fixRequest.init.body).contents[0].parts[0].text, /IELTS/, 'no bands chosen, none asked for');
+const bandReply = JSON.stringify({
+  corrected: 'I agree.',
+  bands: [
+    { band: '7.0', text: 'I fully concur.', translation: 'x', notes: ['a', 2, 'b', 'c', 'd'] },
+    { band: 6.5, text: 'I completely agree.' },
+    { band: 9, text: 'not requested' }
+  ]
+});
+const banded = await loadServiceWorker({ settings: geminiSettings, fetchImpl: geminiReply(bandReply) })
+  .fixSentence({ text: 'I am agree', provider: 'gemini', bands: [7, 6.5, 7, 4, 'x'] });
+assert.deepEqual(JSON.parse(JSON.stringify(banded.bands)), [
+  { band: 6.5, text: 'I completely agree.', translation: '', notes: [] },
+  { band: 7, text: 'I fully concur.', translation: 'x', notes: ['a', 'b', 'c'] }
+]);
+const bandPrompt = JSON.parse(grammarRequests.at(-1).init.body).contents[0].parts[0].text;
+assert.match(bandPrompt, /band 6\.5, 7\./);
+assert.doesNotMatch(bandPrompt, /Band 4/);
 
 const claudeRequests = [];
 await loadServiceWorker({

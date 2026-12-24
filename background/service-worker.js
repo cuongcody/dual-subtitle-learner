@@ -30,6 +30,7 @@ const DEFAULT_SETTINGS = {
   claudeModel: 'claude-haiku-5-5',
   claudeCustomModel: '',
   writingEngine: '',
+  writingBands: [],
   pageCheckerEnabled: false,
   pageHighlightEnabled: false
 };
@@ -1102,7 +1103,33 @@ const MAX_LINT_LENGTH = 5000;
 const LANGUAGE_TOOL_URL = 'https://api.languagetool.org/v2/check';
 const LANGUAGE_TOOL_TIMEOUT_MS = 6000;
 
-function buildFixSentencePrompt({ text, targetLang }) {
+// What examiners look for in vocabulary and grammar, so that neighbouring bands come out different
+const IELTS_BAND_GUIDES = {
+  5.5: 'simple, common words; mostly simple sentences with a few basic linked ones',
+  6: 'adequate vocabulary with some less common words; a mix of simple and complex sentences',
+  6.5: 'some less common words and natural collocations; complex sentences used with good control',
+  7: 'less common words used precisely, with some awareness of style; varied complex structures, mostly error-free',
+  7.5: 'flexible, precise vocabulary and natural collocations; a wide range of accurate structures',
+  8: 'wide vocabulary used fluently and precisely, including uncommon items; a wide range of flexible, accurate structures'
+};
+const MAX_IELTS_BANDS = 3;
+
+function toIeltsBands(bands) {
+  const known = (Array.isArray(bands) ? bands : []).map(Number).filter((band) => IELTS_BAND_GUIDES[band]);
+  return [...new Set(known)].sort((a, b) => a - b).slice(0, MAX_IELTS_BANDS);
+}
+
+function buildBandInstructions(bands, targetName) {
+  if (bands.length === 0) return [];
+  return [
+    `Also add a "bands" key: one rewrite of the corrected text for each IELTS Writing band ${bands.join(', ')}.`,
+    ...bands.map((band) => `Band ${band}: ${IELTS_BAND_GUIDES[band]}.`),
+    'Each rewrite must keep the same meaning and a similar length, add no new facts, sound natural, and be clearly different from the other bands.',
+    `"bands": [{"band": ${bands[0]}, "text": "the rewrite", "translation": "in ${targetName}", "notes": ["up to 3 short notes in ${targetName} on the words or structures that suit this band"]}]`
+  ];
+}
+
+function buildFixSentencePrompt({ text, targetLang, bands = [] }) {
   const targetName = getLangName(targetLang);
   return [
     `You are a writing tutor. The learner's native language is ${targetName}.`,
@@ -1111,6 +1138,7 @@ function buildFixSentencePrompt({ text, targetLang }) {
     `<text>${text}</text>`,
     'Return ONLY valid JSON with these exact keys:',
     `{"corrected": "the corrected text", "translation": "the corrected text in ${targetName}", "changes": [{"from": "original words", "to": "corrected words", "why": "one short reason in ${targetName}"}], "versions": [{"tone": "formal", "text": "same meaning, formal", "translation": "in ${targetName}"}, {"tone": "casual", "text": "same meaning, as said to a friend", "translation": "in ${targetName}"}, {"tone": "clearer", "text": "same meaning, simpler and easier to understand", "translation": "in ${targetName}"}]}`,
+    ...buildBandInstructions(bands, targetName),
     'If the text is already correct, return it unchanged with an empty "changes" list.'
   ].join('\n');
 }
@@ -1119,7 +1147,18 @@ function toCleanString(value) {
   return typeof value === 'string' ? value.trim() : '';
 }
 
-function normalizeSentenceFix(parsed) {
+function normalizeBandVersions(parsedBands, requestedBands) {
+  const versions = Array.isArray(parsedBands) ? parsedBands : [];
+  return requestedBands
+    .map((band) => {
+      const version = versions.find((item) => Number(item?.band) === band);
+      const notes = (Array.isArray(version?.notes) ? version.notes : []).map(toCleanString).filter(Boolean).slice(0, 3);
+      return { band, text: toCleanString(version?.text), translation: toCleanString(version?.translation), notes };
+    })
+    .filter((version) => version.text);
+}
+
+function normalizeSentenceFix(parsed, requestedBands = []) {
   const corrected = toCleanString(parsed?.corrected);
   if (!corrected) return null;
   const changes = (Array.isArray(parsed.changes) ? parsed.changes : [])
@@ -1137,10 +1176,16 @@ function normalizeSentenceFix(parsed) {
       translation: toCleanString(version?.translation)
     }))
     .filter((version) => SENTENCE_TONES.includes(version.tone) && version.text);
-  return { corrected, translation: toCleanString(parsed.translation), changes, versions };
+  return {
+    corrected,
+    translation: toCleanString(parsed.translation),
+    changes,
+    versions,
+    bands: normalizeBandVersions(parsed.bands, requestedBands)
+  };
 }
 
-async function fixSentence({ text, targetLang, provider }) {
+async function fixSentence({ text, targetLang, provider, bands }) {
   const cleanText = String(text || '').trim();
   if (!cleanText) {
     throw new Error('Write or paste a sentence first.');
@@ -1150,12 +1195,14 @@ async function fixSentence({ text, targetLang, provider }) {
   }
 
   const settings = await getSettings();
+  const requestedBands = toIeltsBands(bands);
   const prompt = buildFixSentencePrompt({
     text: cleanText,
+    bands: requestedBands,
     targetLang: targetLang || settings.targetLang || 'vi'
   });
-  const raw = await requestOwnKeyAi({ provider, settings, prompt, maxOutputTokens: 8000 });
-  const result = normalizeSentenceFix(extractJsonObject(raw));
+  const raw = await requestOwnKeyAi({ provider, settings, prompt, maxOutputTokens: 12000 });
+  const result = normalizeSentenceFix(extractJsonObject(raw), requestedBands);
   if (!result) {
     throw new Error('AI returned an unreadable answer. Try again.');
   }

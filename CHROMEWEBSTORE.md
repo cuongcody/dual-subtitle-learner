@@ -125,6 +125,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 2.1.0 | 2026-12-24 | Write tab: rewrite a sentence for chosen IELTS bands (5.5 to 8.0) with your own Claude / Gemini key, and edit any version. New AI keys section in Settings; the Write tab shows only the checkers that are set up. | Draft |
 | 2.0.0 | 2026-12-24 | New name and logo: Watchword CC (formerly Dual Subtitle Learner). Redesigned popup with grouped settings. New Write tab: fixes grammar and spelling, explains the changes and translates, with a free English check (offline checker plus LanguageTool) or your own Claude / Gemini key for any language and formal, casual and clearer versions. Optional tools for other websites, off by default: on-device writing checker, saved-word highlights and double-click lookup. Privacy policy updated. | Draft |
 | 1.6.1 | 2026-12-16 | Switched IPA lookup to Datamuse CMU Pronouncing Dictionary (134k+ words, no 429 rate-limit) with timeline batch pre-fetching & startup RAM hydration (4,000-word cache), fixed Windows IPA font rendering, and made Popup Settings open instantaneously on Windows. | Draft |
 | 1.6.0 | 2026-12-16 | Added per-word pronunciation guide above English subtitles (Standard IPA default + Auto/Vietnamese/Simple respelling), persistent LRU video translation cache (40 videos, 0ms instant reload), and automatic Microsoft Translate fallback when Cloud/AI is unavailable (auto-recovers on next video when back on allowed network). | Draft |

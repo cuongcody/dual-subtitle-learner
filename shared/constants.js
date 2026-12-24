@@ -31,6 +31,7 @@
     claudeModel: 'claude-haiku-5-5',
     claudeCustomModel: '',
     writingEngine: '', // '' follows the translation engine | 'free' | 'claude' | 'gemini'
+    writingBands: [], // IELTS bands to rewrite for, e.g. [6.5, 7]
     pageCheckerEnabled: false,
     pageHighlightEnabled: false
   };
@@ -157,7 +158,12 @@
   // Asked for only when the user turns on a tool for other websites
   const PAGE_TOOLS_ORIGINS = ['https://*/*', 'http://*/*'];
 
+  const IELTS_BANDS = [5.5, 6, 6.5, 7, 7.5, 8];
+  const MAX_IELTS_BANDS = 3;
+
   const api = {
+    IELTS_BANDS,
+    MAX_IELTS_BANDS,
     PAGE_TOOLS_ORIGINS,
     DEFAULT_SETTINGS,
     TRANSLATION_PROVIDER_GROUPS,

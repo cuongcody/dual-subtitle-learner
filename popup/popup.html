@@ -48,20 +48,7 @@
         <textarea id="write-input" rows="4" placeholder="I am agree with you, he have a good idea."></textarea>
       </div>
       <div id="write-engines" class="write-engines" role="group" aria-label="Check with"></div>
-      <form id="write-key-form" class="ai-config-card" hidden>
-        <div class="field">
-          <label for="write-key-provider">AI for writing</label>
-          <select id="write-key-provider"></select>
-        </div>
-        <div class="field">
-          <label for="write-key">API key (<a id="write-key-link" target="_blank" rel="noopener noreferrer">get a key</a>)</label>
-          <div class="key-row">
-            <input type="password" id="write-key" autocomplete="off" required />
-            <button type="submit" id="btn-save-write-key" class="btn-secondary">Test &amp; save</button>
-          </div>
-        </div>
-        <p id="write-key-status" class="test-status" role="status" hidden></p>
-      </form>
+      <div id="write-bands" class="write-engines" role="group" aria-label="IELTS bands" hidden></div>
       <div class="write-actions">
         <span id="write-count" class="field-note"></span>
         <button type="button" id="btn-fix-writing" class="btn-primary" title="Ctrl/Cmd + Enter">Fix it</button>
@@ -198,26 +185,21 @@
               <p id="vps-test-status" class="test-status" hidden></p>
             </div>
 
-            <div id="ai-config-gemini" class="ai-config-card" hidden>
-              <div class="field">
-                <label for="gemini-model">Gemini model</label>
-                <select id="gemini-model"></select>
-              </div>
-              <div id="gemini-custom-model-wrap" class="field" hidden>
-                <label for="gemini-custom-model">Custom Gemini model ID</label>
-                <input type="text" id="gemini-custom-model" placeholder="e.g. gemini-3.8-flash" autocomplete="off" />
-              </div>
-              <div class="field">
-                <label for="gemini-api-key">Gemini API Key (Google AI Studio)</label>
-                <div class="key-row">
-                  <input type="password" id="gemini-api-key" placeholder="AIza..." autocomplete="off" />
-                  <button type="button" id="btn-test-gemini" class="btn-secondary">Test</button>
-                </div>
-              </div>
-              <p id="gemini-test-status" class="test-status" hidden></p>
-            </div>
+            <p id="engine-key-note" class="field-note" hidden></p>
 
-            <div id="ai-config-claude" class="ai-config-card" hidden>
+            <button type="button" id="btn-clear-cache" class="btn-secondary full-width">
+              Clear cached video translations (0)
+            </button>
+          </div>
+        </details>
+        <details class="settings-group" id="group-ai-keys">
+          <summary><span>AI keys</span><span id="summary-ai-keys" class="group-value"></span></summary>
+          <div class="group-body">
+            <p class="field-note">
+              Add a key to use that AI in the Write tab. Subtitles use it only if you also pick it under Translation engine.
+            </p>
+
+            <div id="ai-config-claude" class="ai-config-card">
               <div class="field">
                 <label for="claude-model">Claude model</label>
                 <select id="claude-model"></select>
@@ -227,7 +209,7 @@
                 <input type="text" id="claude-custom-model" placeholder="e.g. claude-sonnet-5-5" autocomplete="off" />
               </div>
               <div class="field">
-                <label for="claude-api-key">Claude API Key (Anthropic Console)</label>
+                <label for="claude-api-key">Claude API key (<a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener noreferrer">get a key</a>)</label>
                 <div class="key-row">
                   <input type="password" id="claude-api-key" placeholder="sk-ant-..." autocomplete="off" />
                   <button type="button" id="btn-test-claude" class="btn-secondary">Test</button>
@@ -236,9 +218,24 @@
               <p id="claude-test-status" class="test-status" hidden></p>
             </div>
 
-            <button type="button" id="btn-clear-cache" class="btn-secondary full-width">
-              Clear cached video translations (0)
-            </button>
+            <div id="ai-config-gemini" class="ai-config-card">
+              <div class="field">
+                <label for="gemini-model">Gemini model</label>
+                <select id="gemini-model"></select>
+              </div>
+              <div id="gemini-custom-model-wrap" class="field" hidden>
+                <label for="gemini-custom-model">Custom Gemini model ID</label>
+                <input type="text" id="gemini-custom-model" placeholder="e.g. gemini-3.8-flash" autocomplete="off" />
+              </div>
+              <div class="field">
+                <label for="gemini-api-key">Gemini API key (<a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">get a key</a>)</label>
+                <div class="key-row">
+                  <input type="password" id="gemini-api-key" placeholder="AIza..." autocomplete="off" />
+                  <button type="button" id="btn-test-gemini" class="btn-secondary">Test</button>
+                </div>
+              </div>
+              <p id="gemini-test-status" class="test-status" hidden></p>
+            </div>
           </div>
         </details>
         <details class="settings-group" id="group-subtitles">
