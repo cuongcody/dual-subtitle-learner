@@ -16,7 +16,11 @@ Dual Subtitle Learner for YouTube ("the Extension") displays bilingual subtitles
    - While dual subtitles are on, the video's caption text is sent to the translation engine you selected. This includes lines you have not reached yet, so translations are ready in time.
    - When you click a word, that word is sent to look up its translation, pronunciation and definition. Its sentence is also sent for translation, or to your AI provider if you use one.
    - English words in the captions are sent to look up their pronunciation when "Show pronunciation above words" is on.
-3. **Account and sync data (only if you create an account)**
+3. **Text in the Write tab (only when you press "Fix it")**
+   - With your own Gemini or Claude key selected, your text is sent to that provider. If the request fails, the free check below is used.
+   - Otherwise, grammar and spelling are checked inside your browser, and the corrected text is sent to the free translation service.
+   - Your last text and its result are kept in the browser's memory until you close the browser. They are never synced. If you save a word, the sentence it came from is saved with it.
+4. **Account and sync data (only if you create an account)**
    - Your email address and password, sent over HTTPS to register and sign in.
    - Your saved vocabulary, as listed above, and the words you delete.
    - For videos you watch with dual subtitles: the video ID, video title, caption text and translations.
@@ -25,7 +29,7 @@ Dual Subtitle Learner for YouTube ("the Extension") displays bilingual subtitles
 
 Without an account, your settings, vocabulary and cached translations stay in your browser's extension storage (`chrome.storage.local`).
 
-With an account, the data in item 3 is also stored on our server at `cuongcody.online`. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings, API keys and Cloud AI password are not synced.
+With an account, the data in item 4 is also stored on our server at `cuongcody.online`. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings, API keys and Cloud AI password are not synced.
 
 ## Third-Party Services
 

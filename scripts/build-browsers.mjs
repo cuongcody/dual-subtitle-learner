@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DIST = path.join(ROOT, 'dist');
-const RUNTIME_ENTRIES = ['icons', 'shared', 'background', 'content', 'popup'];
+const RUNTIME_ENTRIES = ['icons', 'shared', 'background', 'content', 'popup', 'vendor'];
 
 const baseManifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
 const version = baseManifest.version;
@@ -39,7 +39,8 @@ function buildFirefoxManifest(manifest) {
   const ff = JSON.parse(JSON.stringify(manifest));
   // Firefox MV3 uses background.scripts (event page) instead of service_worker
   ff.background = {
-    scripts: ['background/service-worker.js']
+    scripts: ['background/index.js'],
+    type: 'module'
   };
   // Required by AMO & enables Firefox Desktop + Firefox Android (128+ supports content_scripts world: "MAIN")
   ff.browser_specific_settings = {

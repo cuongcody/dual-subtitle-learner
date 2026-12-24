@@ -82,6 +82,7 @@
     btnClearCache: document.getElementById('btn-clear-cache'),
     tabButtons: Array.from(document.querySelectorAll('.tab-btn')),
     panels: {
+      write: document.getElementById('panel-write'),
       words: document.getElementById('panel-words'),
       review: document.getElementById('panel-review'),
       settings: document.getElementById('panel-settings')
@@ -926,6 +927,12 @@
 
     // Bind UI events immediately before any async storage calls so Popup is always responsive
     bindEvents();
+    globalThis.DSL_WRITE_TAB.initWriteTab({
+      getSettings: () => state.settings,
+      getVocabulary: () => state.vocabulary,
+      speakWord,
+      refreshVocabulary: reloadVocabularyFromStorage
+    });
 
     try {
       const data = await chrome.storage.local.get([

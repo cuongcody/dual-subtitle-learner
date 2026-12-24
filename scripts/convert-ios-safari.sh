@@ -25,6 +25,7 @@ cp -R "$ROOT_DIR/manifest.json" \
       "$ROOT_DIR/background" \
       "$ROOT_DIR/content" \
       "$ROOT_DIR/popup" \
+      "$ROOT_DIR/vendor" \
       "$STAGING_DIR/"
 
 xcrun safari-web-extension-converter "$STAGING_DIR" \

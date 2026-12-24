@@ -115,7 +115,8 @@
     VIDEO_CACHE: 'dsl_video_cache',
     SYNC_AUTH: 'dsl_sync_auth',
     SYNC_TOMBSTONES: 'dsl_sync_tombstones',
-    POPUP_TAB: 'dsl_popup_tab'
+    POPUP_TAB: 'dsl_popup_tab',
+    WRITE_DRAFT: 'dsl_write_draft'
   };
 
   const MESSAGE_TYPES = {
@@ -129,6 +130,8 @@
     SETTINGS_UPDATED: 'DSL_SETTINGS_UPDATED',
     TEST_PROVIDER: 'DSL_TEST_PROVIDER',
     EXPLAIN_GRAMMAR: 'DSL_EXPLAIN_GRAMMAR',
+    LINT_WRITING: 'DSL_LINT_WRITING',
+    FIX_SENTENCE: 'DSL_FIX_SENTENCE',
     AUTH_REGISTER: 'DSL_AUTH_REGISTER',
     AUTH_LOGIN: 'DSL_AUTH_LOGIN',
     AUTH_LOGOUT: 'DSL_AUTH_LOGOUT',

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Dual Subtitle Learner for YouTube",
-  "version": "1.10.0",
+  "version": "1.11.0",
   "description": "Display dual subtitles on YouTube, click any word for contextual meanings and phonetics, and save vocabulary as you watch.",
   "permissions": [
     "storage"
@@ -31,7 +31,11 @@
     }
   },
   "background": {
-    "service_worker": "background/service-worker.js"
+    "service_worker": "background/index.js",
+    "type": "module"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
   },
   "content_scripts": [
     {

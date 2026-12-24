@@ -26,6 +26,9 @@
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Sections">
+    <button type="button" id="tab-write" class="tab-btn" role="tab" aria-selected="false" aria-controls="panel-write" data-tab="write" tabindex="-1">
+      Write
+    </button>
     <button type="button" id="tab-words" class="tab-btn is-active" role="tab" aria-selected="true" aria-controls="panel-words" data-tab="words">
       Words <span id="vocab-count" class="badge">0</span>
     </button>
@@ -38,6 +41,21 @@
   </nav>
 
   <main class="content">
+    <!-- Write Tab -->
+    <section id="panel-write" class="panel" role="tabpanel" aria-labelledby="tab-write" hidden>
+      <div class="field">
+        <label for="write-input">Write or paste a sentence to check</label>
+        <textarea id="write-input" rows="4" placeholder="I am agree with you, he have a good idea."></textarea>
+      </div>
+      <div class="write-actions">
+        <span id="write-count" class="field-note"></span>
+        <button type="button" id="btn-fix-writing" class="btn-primary" title="Ctrl/Cmd + Enter">Fix it</button>
+      </div>
+      <p id="write-status" class="write-status" role="status" hidden></p>
+      <div id="write-result" class="write-result" aria-live="polite"></div>
+      <div id="word-card-slot" class="word-card-slot"></div>
+    </section>
+
     <!-- Words Tab -->
     <section id="panel-words" class="panel" role="tabpanel" aria-labelledby="tab-words" hidden>
       <div class="stats-bar">
@@ -343,6 +361,10 @@
 
   <script src="../shared/constants.js"></script>
   <script src="../shared/text-utils.js"></script>
+  <script src="../shared/practice-utils.js"></script>
+  <script src="../shared/writing-utils.js"></script>
+  <script src="../shared/word-card.js"></script>
+  <script src="write-tab.js"></script>
   <script src="popup.js"></script>
 </body>
 </html>

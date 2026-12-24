@@ -50,25 +50,45 @@ const jsFiles = [
   'shared/constants.js',
   'shared/text-utils.js',
   'shared/practice-utils.js',
+  'shared/writing-utils.js',
+  'shared/word-card.js',
   'background/service-worker.js',
   'content/page-bridge.js',
   'content/content.js',
+  'popup/write-tab.js',
   'popup/popup.js'
 ];
 for (const rel of jsFiles) {
   execFileSync(process.execPath, ['--check', path.join(root, rel)], { stdio: 'inherit' });
 }
 
+const moduleFiles = ['background/index.js', 'background/writing-linter.js'];
+for (const rel of moduleFiles) {
+  execFileSync(process.execPath, ['--input-type=module', '--check'], {
+    input: fs.readFileSync(path.join(root, rel)),
+    stdio: ['pipe', 'inherit', 'inherit']
+  });
+}
+
+const linterSource = fs.readFileSync(path.join(root, 'background/writing-linter.js'), 'utf8');
+const wasmPath = linterSource.match(/WASM_PATH = '([^']+)'/)?.[1];
+assert.ok(wasmPath && fs.existsSync(path.join(root, wasmPath)), 'Harper WASM file is missing');
+const extensionCsp = manifest.content_security_policy?.extension_pages || '';
+assert.ok(extensionCsp.includes("'wasm-unsafe-eval'"), 'Harper needs wasm-unsafe-eval');
+assert.ok(!extensionCsp.includes("'unsafe-eval'"), 'unsafe-eval is not allowed');
+
 // 5. Verify no inline scripts or inline event handlers in popup HTML
 const popupHtml = fs.readFileSync(path.join(root, 'popup/popup.html'), 'utf8');
 assert.doesNotMatch(popupHtml, /<script(?![^>]*\bsrc=)[^>]*>/i, 'Inline <script> not allowed in MV3');
 assert.doesNotMatch(popupHtml, /\son[a-z]+\s*=/i, 'Inline event handlers not allowed in MV3');
 
-const popupJs = fs.readFileSync(path.join(root, 'popup/popup.js'), 'utf8');
+const popupJs = ['popup/popup.js', 'popup/write-tab.js']
+  .map((rel) => fs.readFileSync(path.join(root, rel), 'utf8'))
+  .join('\n');
 const popupIds = [...popupHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
 assert.equal(new Set(popupIds).size, popupIds.length, 'popup ids must be unique');
 for (const [, id] of popupJs.matchAll(/getElementById\('([^']+)'\)/g)) {
-  assert.ok(popupIds.includes(id), `popup.js expects #${id}, missing from popup.html`);
+  assert.ok(popupIds.includes(id), `popup scripts expect #${id}, missing from popup.html`);
 }
 assert.doesNotMatch(popupHtml, /\sstyle="/, 'popup styles belong in popup.css');
 
@@ -236,7 +256,48 @@ assert.deepEqual(silent.words.map((w) => w.matched), [false, false]);
 
 assert.deepEqual(practiceUtils.scorePronunciation('', 'hello'), { score: 0, words: [], heard: 'hello' });
 
-// 12. Service worker: explainGrammar (own-key AI grammar breakdown)
+// 12. Unit test shared/writing-utils.js
+const writingUtils = require(path.join(root, 'shared/writing-utils.js'));
+
+const sample = 'She go home and buyed a aple.';
+const issue = (word, suggestions) => {
+  const start = sample.indexOf(word);
+  return { start, end: start + word.length, suggestions };
+};
+const sampleIssues = [issue('go', ['goes']), issue('buyed', ['bought']), issue('aple', ['able', 'ale'])];
+assert.equal(writingUtils.applyReplacement(sample, sampleIssues[0], 'goes'), 'She goes home and buyed a aple.');
+assert.equal(
+  writingUtils.applyCertainFixes(sample, sampleIssues),
+  'She goes home and bought a aple.',
+  'a misspelling with several candidates is left for the learner'
+);
+assert.equal(
+  writingUtils.applyCertainFixes('abcd', [
+    { start: 0, end: 3, suggestions: ['X'] },
+    { start: 2, end: 4, suggestions: ['Y'] }
+  ]),
+  'Xd',
+  'overlapping fixes never corrupt each other'
+);
+const findWords = (words, text) => text.match(writingUtils.buildVocabularyPattern(words)) || [];
+assert.deepEqual(findWords(['art'], 'Art of the start, art.'), ['Art', 'art']);
+assert.deepEqual(findWords(['give', 'give up'], 'Never give  up'), ['give  up'], 'phrase wins over its first word');
+assert.deepEqual(findWords(['học'], 'đi học, họcx'), ['học']);
+assert.deepEqual(findWords(['学校'], '今日は学校に行く'), ['学校'], 'unspaced scripts match inside text');
+assert.deepEqual(findWords(['c++'], 'I use c++ daily'), ['c++'], 'regex characters are escaped');
+assert.equal(writingUtils.buildVocabularyPattern(['', ' ']), null);
+for (const text of ['She go home and buyed a aple.', 'I recieve the pakage tommorow.', 'He dont knows']) {
+  assert.ok(writingUtils.isProbablyEnglish(text), `English with mistakes must be checked: ${text}`);
+}
+for (const text of ['Hôm nay tôi đi học', 'em an com chua', 'No me gusta la comida', 'Il a une idée', '今日は学校', '']) {
+  assert.ok(!writingUtils.isProbablyEnglish(text), `not English: ${text}`);
+}
+
+assert.equal(writingUtils.getSentenceAt('I agree. He has it!\nBye', 12), 'He has it!');
+assert.equal(writingUtils.getSentenceAt('I agree. He has it!\nBye', 21), 'Bye');
+assert.equal(writingUtils.getSentenceAt('no punctuation', 3), 'no punctuation');
+
+// 13. Service worker: explainGrammar (own-key AI grammar breakdown)
 function loadServiceWorker({ settings, fetchImpl }) {
   const store = { dsl_settings: settings };
   const context = {
@@ -257,7 +318,7 @@ function loadServiceWorker({ settings, fetchImpl }) {
   };
   vm.createContext(context);
   const swSource = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
-  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, parseLegacyVideoCacheKey, mergeVocabularyLists };`, context);
+  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, fixSentence, lintWriting, parseLegacyVideoCacheKey, mergeVocabularyLists };`, context);
   return context.__sw;
 }
 
@@ -294,7 +355,43 @@ await assert.rejects(
 );
 await assert.rejects(swGrammar.explainGrammar({ sentence: '   ', targetLang: 'vi' }), /Empty sentence/);
 
-// 13. Service worker: first-login migration helpers
+// 13b. Service worker: fixSentence (own-key AI) and lintWriting limits
+const fixReply = JSON.stringify({
+  corrected: ' She goes home. ',
+  translation: 'Cô ấy về nhà.',
+  changes: [{ from: 'go', to: 'goes', why: 'Ngôi thứ ba' }, { from: 1, to: null }],
+  versions: [
+    { tone: 'Formal', text: 'She returns home.', translation: 'Cô ấy trở về nhà.' },
+    { tone: 'rude', text: 'x' },
+    { tone: 'casual', text: 7 }
+  ]
+});
+const requestsBeforeFix = grammarRequests.length;
+const swFix = loadServiceWorker({ settings: geminiSettings, fetchImpl: geminiReply(`${fence}json\n${fixReply}\n${fence}`) });
+const sentenceFix = JSON.parse(JSON.stringify(await swFix.fixSentence({ text: 'She go home.', targetLang: 'vi' })));
+assert.deepEqual(sentenceFix, {
+  corrected: 'She goes home.',
+  translation: 'Cô ấy về nhà.',
+  changes: [{ from: 'go', to: 'goes', why: 'Ngôi thứ ba' }],
+  versions: [{ tone: 'formal', text: 'She returns home.', translation: 'Cô ấy trở về nhà.' }]
+});
+const fixRequest = grammarRequests.at(-1);
+assert.match(JSON.parse(fixRequest.init.body).contents[0].parts[0].text, /Vietnamese[\s\S]*<text>She go home\.<\/text>/);
+assert.ok(!fixRequest.url.includes('GKEY'), 'Gemini key must not be in the URL');
+await assert.rejects(swFix.fixSentence({ text: '  ' }), /sentence first/);
+await assert.rejects(swFix.fixSentence({ text: 'a'.repeat(1001) }), /under 1000/);
+assert.equal(grammarRequests.length, requestsBeforeFix + 1, 'empty and long text must not reach the AI');
+await assert.rejects(swFix.lintWriting('a'.repeat(5001)), /under 5000/);
+await assert.rejects(
+  loadServiceWorker({ settings: geminiSettings, fetchImpl: geminiReply('{"translation":"x"}') }).fixSentence({ text: 'Hi' }),
+  /unreadable/
+);
+await assert.rejects(
+  loadServiceWorker({ settings: { translationProvider: 'microsoft' }, fetchImpl: geminiReply('{}') }).fixSentence({ text: 'Hi' }),
+  /own Gemini or Claude/
+);
+
+// 14. Service worker: first-login migration helpers
 assert.deepEqual({ ...swGrammar.parseLegacyVideoCacheKey('UF8uR6Z6KLc|microsoft|vi') }, {
   videoId: 'UF8uR6Z6KLc',
   providerStage: 'free',
@@ -311,7 +408,7 @@ const mergedVocab = swGrammar.mergeVocabularyLists(
 );
 assert.equal(mergedVocab.length, 2, 'First-login merge must keep both pre-release local words and cloud words');
 
-// 13. Unit test buildWordClip (Listen plays only the target word)
+// 15. Unit test buildWordClip (Listen plays only the target word)
 const assertNear = (actual, expected, label) =>
   assert.ok(Math.abs(actual - expected) < 1e-9, `${label}: expected ${expected}, got ${actual}`);
 const clipCue = { start: 1, end: 4 };

@@ -121,6 +121,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 1.11.0 | 2026-12-24 | New Write tab: fixes grammar and spelling, explains the changes, translates, and lets you save any word. Offline English checking (Harper), or your own Gemini / Claude key for any language plus formal, casual and clearer versions. | Draft |
 | 1.10.0 | 2026-12-24 | Redesigned popup: Words, Review and Settings tabs, settings in collapsible groups with their current value, remembers the last tab, and better keyboard and dark-mode support. Privacy policy updated for accounts and sync. | Draft |
 | 1.6.1 | 2026-12-16 | Switched IPA lookup to Datamuse CMU Pronouncing Dictionary (134k+ words, no 429 rate-limit) with timeline batch pre-fetching & startup RAM hydration (4,000-word cache), fixed Windows IPA font rendering, and made Popup Settings open instantaneously on Windows. | Draft |
 | 1.6.0 | 2026-12-16 | Added per-word pronunciation guide above English subtitles (Standard IPA default + Auto/Vietnamese/Simple respelling), persistent LRU video translation cache (40 videos, 0ms instant reload), and automatic Microsoft Translate fallback when Cloud/AI is unavailable (auto-recovers on next video when back on allowed network). | Draft |

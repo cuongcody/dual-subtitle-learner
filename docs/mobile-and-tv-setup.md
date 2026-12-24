@@ -28,10 +28,12 @@ The `ios-safari/` project already holds your signing settings, but its extension
 
 ```bash
 R="ios-safari/Dual Subtitle Learner/Dual Subtitle Learner Extension/Resources"
-for d in background content popup shared icons; do rsync -a --delete "$d/" "$R/$d/"; done
+for d in background content popup shared icons vendor; do rsync -a --delete "$d/" "$R/$d/"; done
 cp manifest.json "$R/manifest.json"
 grep '"version"' "$R/manifest.json"
 ```
+
+From version 1.11.0 the extension needs the `vendor` folder. If your Xcode project was made before that, add it once: drag `Resources/vendor` into the **Dual Subtitle Learner Extension** group in Xcode, choose **Create folder references**, and tick the extension target. Without it, the extension won't start.
 
 Don't use `scripts/convert-ios-safari.sh` for updates. It deletes and regenerates the whole `ios-safari/` folder, including the signing settings, and that folder isn't in git.
 
