@@ -55,6 +55,9 @@ const jsFiles = [
   'background/service-worker.js',
   'content/page-bridge.js',
   'content/content.js',
+  'content/page-layer.js',
+  'content/writing-checker.js',
+  'content/page-tools.js',
   'popup/write-tab.js',
   'popup/popup.js'
 ];
@@ -293,12 +296,16 @@ for (const text of ['Hôm nay tôi đi học', 'em an com chua', 'No me gusta la
   assert.ok(!writingUtils.isProbablyEnglish(text), `not English: ${text}`);
 }
 
+const typed = [{ start: 0, end: 2 }, { start: 8, end: 10 }];
+assert.deepEqual(writingUtils.shiftIssues(typed, 'ab cdef gh', 'ab cXdef gh'), [{ start: 0, end: 2 }, { start: 9, end: 11 }]);
+assert.deepEqual(writingUtils.shiftIssues(typed, 'ab cdef gh', 'ab cdef ghi'), [{ start: 0, end: 2 }], 'a word being typed is checked again');
+assert.deepEqual(writingUtils.shiftIssues(typed, 'ab cdef gh', ''), []);
 assert.equal(writingUtils.getSentenceAt('I agree. He has it!\nBye', 12), 'He has it!');
 assert.equal(writingUtils.getSentenceAt('I agree. He has it!\nBye', 21), 'Bye');
 assert.equal(writingUtils.getSentenceAt('no punctuation', 3), 'no punctuation');
 
 // 13. Service worker: explainGrammar (own-key AI grammar breakdown)
-function loadServiceWorker({ settings, fetchImpl }) {
+function loadServiceWorker({ settings, fetchImpl, pageAccess = {} }) {
   const store = { dsl_settings: settings };
   const context = {
     console: { warn() {}, error() {}, log() {} },
@@ -307,10 +314,13 @@ function loadServiceWorker({ settings, fetchImpl }) {
     chrome: {
       runtime: {
         onInstalled: { addListener() {} },
-        onMessage: { addListener() {} },
+        onMessage: { addListener(listener) { context.__onMessage = listener; } },
         getURL: (p) => `chrome-extension://test/${p}`
       },
+      permissions: { contains: async () => pageAccess.isGranted },
+      scripting: pageAccess.scripting,
       storage: {
+        onChanged: { addListener() {} },
         local: { get: async (key) => ({ [key]: store[key] }), set: async () => {} },
         session: { get: async () => ({}), set: async () => {} }
       }
@@ -318,7 +328,9 @@ function loadServiceWorker({ settings, fetchImpl }) {
   };
   vm.createContext(context);
   const swSource = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
-  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, fixSentence, lintWriting, parseLegacyVideoCacheKey, mergeVocabularyLists };`, context);
+  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, fixSentence, lintWriting, parseLegacyVideoCacheKey, mergeVocabularyLists, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
+  context.__sw.sendFrom = (url, type, payload) =>
+    new Promise((resolve) => context.__onMessage({ type, payload }, { url }, resolve));
   return context.__sw;
 }
 
@@ -390,6 +402,61 @@ await assert.rejects(
   loadServiceWorker({ settings: { translationProvider: 'microsoft' }, fetchImpl: geminiReply('{}') }).fixSentence({ text: 'Hi' }),
   /own Gemini or Claude/
 );
+
+// 13c. Service worker: page tools registration and message limits
+let registered = [];
+let registerCalls = 0;
+const pageAccess = {
+  isGranted: true,
+  scripting: {
+    getRegisteredContentScripts: async () => registered,
+    registerContentScripts: async (scripts) => {
+      assert.equal(registered.length, 0, 'page tools must not register twice');
+      registerCalls++;
+      registered = scripts;
+    },
+    unregisterContentScripts: async () => { registered = []; }
+  }
+};
+const pageSettings = { pageCheckerEnabled: true };
+const lookupUrls = [];
+const swPages = loadServiceWorker({
+  settings: pageSettings,
+  pageAccess,
+  fetchImpl: async (url) => {
+    lookupUrls.push(String(url));
+    return { ok: true, status: 200, json: async () => [] };
+  }
+});
+const syncPageTools = async () => {
+  swPages.schedulePageToolsSync();
+  swPages.schedulePageToolsSync();
+  await swPages.waitForPageToolsSync();
+};
+await syncPageTools();
+assert.equal(registerCalls, 1);
+for (const rel of [...registered[0].js, ...registered[0].css]) {
+  assert.ok(fs.existsSync(path.join(root, rel)), `Page tools file missing: ${rel}`);
+}
+pageSettings.pageCheckerEnabled = false;
+await syncPageTools();
+assert.equal(registered.length, 0, 'switching off unregisters');
+pageSettings.pageHighlightEnabled = true;
+pageAccess.isGranted = false;
+await syncPageTools();
+assert.equal(registered.length, 0, 'no site access, no registration');
+
+for (const url of ['https://evil.example/', 'https://www.youtube.com.evil.example/', undefined]) {
+  for (const type of ['DSL_GET_VOCABULARY', 'DSL_REMOVE_WORD', 'DSL_EXPLAIN_GRAMMAR', 'DSL_FIX_SENTENCE', 'DSL_AUTH_STATUS']) {
+    assert.equal((await swPages.sendFrom(url, type, {})).error, 'Not allowed', `${type} from ${url}`);
+  }
+}
+assert.equal((await swPages.sendFrom('https://m.youtube.com/watch', 'DSL_GET_VOCABULARY')).ok, true);
+assert.equal((await swPages.sendFrom('chrome-extension://test/popup.html', 'DSL_GET_VOCABULARY')).ok, true);
+const pageConfig = await swPages.sendFrom('https://news.example/', 'DSL_GET_PAGE_TOOLS_CONFIG');
+assert.deepEqual(Object.keys(pageConfig.data).sort(), ['isCheckerOn', 'isHighlightOn', 'targetLang', 'words'], 'no keys or tokens');
+await swPages.sendFrom('https://bank.example/', 'DSL_LOOKUP_WORD', { word: 'balance', contextSentence: 'SECRET sentence' });
+assert.ok(lookupUrls.length > 0 && lookupUrls.every((url) => !url.includes('SECRET')), 'only the word leaves the page');
 
 // 14. Service worker: first-login migration helpers
 assert.deepEqual({ ...swGrammar.parseLegacyVideoCacheKey('UF8uR6Z6KLc|microsoft|vi') }, {

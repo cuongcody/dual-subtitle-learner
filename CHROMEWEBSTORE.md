@@ -20,6 +20,8 @@ Automatically pause the video while you inspect a word and resume playback when 
 Save new words to your personal vocabulary book along with the video title and exact timestamp link so you can jump back to that moment anytime.
 Automatically underline words you have already saved whenever they appear again in subtitles.
 Search, filter (All, Learning, Mastered), pronounce, and export your entire vocabulary list to CSV for Excel, Google Sheets, or Anki.
+Fix a sentence in the Write tab: correct grammar and spelling, see why, and get a translation.
+Optionally check your English writing and highlight your saved words on other websites. Off until you turn it on.
 Toggle dual subtitles on or off directly from the YouTube player bar with the built-in DS button, working in standard, theater, and fullscreen modes.
 
 How to Use
@@ -37,7 +39,7 @@ Disclaimer: Dual Subtitle Learner for YouTube is an independent tool and is not 
 Productivity
 
 **Single Purpose** [REQUIRED]
-Displays bilingual subtitles on YouTube videos and lets users look up and save vocabulary words from captions.
+Helps people learn a language from the videos they watch, the pages they read and the text they write: bilingual YouTube subtitles, word lookup with a personal vocabulary, and writing correction.
 
 **Primary Language** [REQUIRED]
 English
@@ -62,6 +64,8 @@ English
 | Permission | Type | Justification |
 |------------|------|---------------|
 | `storage` | permissions | Stores the user's subtitle preferences (target language, source language, font size, auto-pause toggle) and personal saved vocabulary book locally on the device. |
+| `scripting` | permissions | Adds the optional writing checker and saved-word highlights to other websites, only after the user turns them on and grants access. |
+| `https://*/*`, `http://*/*` | optional_host_permissions | Off by default. Requested when the user turns on "Check my writing" or "Highlight my saved words". Typed text is checked on the device and never sent. A double-click sends only that word for lookup. |
 | `https://translate.googleapis.com/*` | host_permissions | Translates active YouTube subtitle lines and clicked words into the user's chosen target language (default free context-aware mode). |
 | `https://edge.microsoft.com/*`, `https://api-edge.cognitive.microsofttranslator.com/*` | host_permissions | Optional free translation engine (Microsoft Translate) when selected by the user in Settings. |
 | `https://api.dictionaryapi.dev/*`, `https://api.datamuse.com/*` | host_permissions | Retrieves English IPA phonetics (CMU Pronouncing Dictionary 134k+ words), audio pronunciation links, and dictionary definitions for subtitles and word lookup. |
@@ -121,6 +125,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 1.12.0 | 2026-12-24 | Optional tools for other websites, off by default: on-device English writing checker, saved-word highlights and double-click lookup. | Draft |
 | 1.11.0 | 2026-12-24 | New Write tab: fixes grammar and spelling, explains the changes, translates, and lets you save any word. Offline English checking (Harper), or your own Gemini / Claude key for any language plus formal, casual and clearer versions. | Draft |
 | 1.10.0 | 2026-12-24 | Redesigned popup: Words, Review and Settings tabs, settings in collapsible groups with their current value, remembers the last tab, and better keyboard and dark-mode support. Privacy policy updated for accounts and sync. | Draft |
 | 1.6.1 | 2026-12-16 | Switched IPA lookup to Datamuse CMU Pronouncing Dictionary (134k+ words, no 429 rate-limit) with timeline batch pre-fetching & startup RAM hydration (4,000-word cache), fixed Windows IPA font rendering, and made Popup Settings open instantaneously on Windows. | Draft |

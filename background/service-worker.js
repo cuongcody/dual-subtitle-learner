@@ -28,7 +28,9 @@ const DEFAULT_SETTINGS = {
   geminiCustomModel: '',
   claudeApiKey: '',
   claudeModel: 'claude-haiku-5-5',
-  claudeCustomModel: ''
+  claudeCustomModel: '',
+  pageCheckerEnabled: false,
+  pageHighlightEnabled: false
 };
 
 const LANGUAGE_NAMES = {
@@ -72,6 +74,7 @@ const MESSAGE_TYPES = {
   EXPLAIN_GRAMMAR: 'DSL_EXPLAIN_GRAMMAR',
   LINT_WRITING: 'DSL_LINT_WRITING',
   FIX_SENTENCE: 'DSL_FIX_SENTENCE',
+  GET_PAGE_TOOLS_CONFIG: 'DSL_GET_PAGE_TOOLS_CONFIG',
   AUTH_REGISTER: 'DSL_AUTH_REGISTER',
   AUTH_LOGIN: 'DSL_AUTH_LOGIN',
   AUTH_LOGOUT: 'DSL_AUTH_LOGOUT',
@@ -1949,13 +1952,106 @@ async function pushTranscriptToServer(payload) {
   }
 }
 
+// --- Tools for other websites (optional site access) ---
+
+const PAGE_TOOLS_SCRIPT_ID = 'dsl-page-tools';
+const PAGE_TOOLS_ORIGINS = ['https://*/*', 'http://*/*'];
+const MAX_PAGE_WORDS = 2000;
+let pageToolsSync = Promise.resolve();
+
+async function updatePageToolsRegistration() {
+  const settings = await getSettings();
+  const isWanted = Boolean(settings.pageCheckerEnabled || settings.pageHighlightEnabled);
+  const hasAccess = isWanted && (await chrome.permissions.contains({ origins: PAGE_TOOLS_ORIGINS }));
+  const filter = { ids: [PAGE_TOOLS_SCRIPT_ID] };
+  const isRegistered = (await chrome.scripting.getRegisteredContentScripts(filter)).length > 0;
+  if (hasAccess === isRegistered) return;
+  if (isRegistered) {
+    await chrome.scripting.unregisterContentScripts(filter);
+    return;
+  }
+  await chrome.scripting.registerContentScripts([
+    {
+      id: PAGE_TOOLS_SCRIPT_ID,
+      matches: PAGE_TOOLS_ORIGINS,
+      excludeMatches: ['https://www.youtube.com/*', 'https://m.youtube.com/*'],
+      js: [
+        'shared/constants.js',
+        'shared/text-utils.js',
+        'shared/writing-utils.js',
+        'shared/word-card.js',
+        'content/page-layer.js',
+        'content/writing-checker.js',
+        'content/page-tools.js'
+      ],
+      css: ['content/page-tools.css'],
+      runAt: 'document_idle'
+    }
+  ]);
+}
+
+// Two events can arrive together; running one at a time avoids a duplicate-id error
+function schedulePageToolsSync() {
+  pageToolsSync = pageToolsSync.then(updatePageToolsRegistration).catch((err) => {
+    console.warn('[DSL] Page tools registration failed:', err?.message);
+  });
+}
+
+function schedulePageToolsSyncOnSettingsChange(changes, areaName) {
+  const change = areaName === 'local' ? changes[STORAGE_KEYS.SETTINGS] : null;
+  if (!change) return;
+  const hasChanged = ['pageCheckerEnabled', 'pageHighlightEnabled'].some(
+    (name) => Boolean(change.oldValue?.[name]) !== Boolean(change.newValue?.[name])
+  );
+  if (hasChanged) schedulePageToolsSync();
+}
+
+// Chrome drops registered scripts on every extension update, so onInstalled registers them again
+chrome.runtime.onInstalled.addListener(schedulePageToolsSync);
+chrome.runtime.onStartup?.addListener(schedulePageToolsSync);
+chrome.permissions?.onAdded?.addListener(schedulePageToolsSync);
+chrome.permissions?.onRemoved?.addListener(schedulePageToolsSync);
+chrome.storage.onChanged.addListener(schedulePageToolsSyncOnSettingsChange);
+
+async function getPageToolsConfig() {
+  const [settings, vocabulary] = await Promise.all([getSettings(), getVocabulary()]);
+  return {
+    isCheckerOn: settings.pageCheckerEnabled,
+    isHighlightOn: settings.pageHighlightEnabled,
+    targetLang: settings.targetLang,
+    words: vocabulary.slice(0, MAX_PAGE_WORDS).map((item) => item.word)
+  };
+}
+
 function isExtensionPageSender(sender) {
   return typeof sender?.url === 'string' && sender.url.startsWith(chrome.runtime.getURL(''));
+}
+
+const PAGE_TOOLS_MESSAGES = new Set([
+  MESSAGE_TYPES.GET_PAGE_TOOLS_CONFIG,
+  MESSAGE_TYPES.LINT_WRITING,
+  MESSAGE_TYPES.LOOKUP_WORD,
+  MESSAGE_TYPES.SAVE_WORD
+]);
+
+function isYouTubeSender(sender) {
+  return /^https:\/\/(www|m)\.youtube\.com\//.test(sender?.url || '');
+}
+
+function checkIsMessageAllowed(type, sender) {
+  return isExtensionPageSender(sender) || isYouTubeSender(sender) || PAGE_TOOLS_MESSAGES.has(type);
+}
+
+/** Other websites may look up a word, but never send the text around it to outside services. */
+function toLookupPayload(payload, sender) {
+  if (isExtensionPageSender(sender) || isYouTubeSender(sender)) return payload;
+  return { word: payload.word, targetLang: payload.targetLang };
 }
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   (async () => {
     try {
+      if (!checkIsMessageAllowed(message?.type, sender)) throw new Error('Not allowed');
       switch (message?.type) {
         case MESSAGE_TYPES.TRANSLATE_TEXT: {
           const result = await translateSubtitle(message.payload || {});
@@ -1968,7 +2064,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
           break;
         }
         case MESSAGE_TYPES.LOOKUP_WORD: {
-          const result = await lookupWord(message.payload || {});
+          const result = await lookupWord(toLookupPayload(message.payload || {}, sender));
           sendResponse({ ok: true, data: result });
           break;
         }
@@ -1988,6 +2084,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         }
         case MESSAGE_TYPES.EXPLAIN_GRAMMAR: {
           const result = await explainGrammar(message.payload || {});
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.GET_PAGE_TOOLS_CONFIG: {
+          const result = await getPageToolsConfig();
           sendResponse({ ok: true, data: result });
           break;
         }

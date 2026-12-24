@@ -20,7 +20,12 @@ Dual Subtitle Learner for YouTube ("the Extension") displays bilingual subtitles
    - With your own Gemini or Claude key selected, your text is sent to that provider. If the request fails, the free check below is used.
    - Otherwise, grammar and spelling are checked inside your browser, and the corrected text is sent to the free translation service.
    - Your last text and its result are kept in the browser's memory until you close the browser. They are never synced. If you save a word, the sentence it came from is saved with it.
-4. **Account and sync data (only if you create an account)**
+4. **Other websites (off by default)**
+   - The Extension works on websites other than YouTube only if you turn on a tool under "On other websites" and allow access in your browser. You can remove that access at any time.
+   - "Check my writing" reads the text box you are typing in and checks it inside your browser. The text is never sent anywhere or stored. Password, search and other single-line fields are never read.
+   - "Highlight my saved words" compares the text on the page with your vocabulary inside your browser. When you double-click a word, only that word is sent to the dictionary and translation services.
+   - If you press "Save to vocabulary", the word and the sentence around it are saved, and synced if you have an account. Nothing is saved automatically on other websites.
+5. **Account and sync data (only if you create an account)**
    - Your email address and password, sent over HTTPS to register and sign in.
    - Your saved vocabulary, as listed above, and the words you delete.
    - For videos you watch with dual subtitles: the video ID, video title, caption text and translations.
@@ -29,7 +34,7 @@ Dual Subtitle Learner for YouTube ("the Extension") displays bilingual subtitles
 
 Without an account, your settings, vocabulary and cached translations stay in your browser's extension storage (`chrome.storage.local`).
 
-With an account, the data in item 4 is also stored on our server at `cuongcody.online`. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings, API keys and Cloud AI password are not synced.
+With an account, the data in item 5 is also stored on our server at `cuongcody.online`. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings, API keys and Cloud AI password are not synced.
 
 ## Third-Party Services
 

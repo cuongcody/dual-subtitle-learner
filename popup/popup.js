@@ -1,5 +1,6 @@
 (() => {
   const {
+    PAGE_TOOLS_ORIGINS,
     DEFAULT_SETTINGS,
     TRANSLATION_PROVIDER_GROUPS,
     AI_SCOPES,
@@ -79,6 +80,10 @@
     toggleShadowing: document.getElementById('toggle-shadowing'),
     toggleAutopause: document.getElementById('toggle-autopause'),
     toggleHideNative: document.getElementById('toggle-hide-native'),
+    groupPages: document.getElementById('group-pages'),
+    summaryPages: document.getElementById('summary-pages'),
+    togglePageChecker: document.getElementById('toggle-page-checker'),
+    togglePageHighlight: document.getElementById('toggle-page-highlight'),
     btnClearCache: document.getElementById('btn-clear-cache'),
     tabButtons: Array.from(document.querySelectorAll('.tab-btn')),
     panels: {
@@ -126,6 +131,7 @@
 
   const state = {
     settings: { ...DEFAULT_SETTINGS },
+    hasSiteAccess: false,
     vocabulary: [],
     filter: 'all',
     searchQuery: '',
@@ -225,7 +231,36 @@
     els.toggleAutopause.checked = Boolean(state.settings.autoPauseOnLookup);
     els.toggleHideNative.checked = Boolean(state.settings.hideNativeCaptions);
     syncProviderPanels();
+    syncPageToolsUI();
     renderGroupSummaries();
+  }
+
+  /** A tool counts as on only while the browser still grants access to websites. */
+  function syncPageToolsUI() {
+    const isCheckerOn = state.hasSiteAccess && state.settings.pageCheckerEnabled;
+    const isHighlightOn = state.hasSiteAccess && state.settings.pageHighlightEnabled;
+    els.togglePageChecker.checked = isCheckerOn;
+    els.togglePageHighlight.checked = isHighlightOn;
+    els.summaryPages.textContent = isCheckerOn || isHighlightOn ? 'On' : 'Off';
+  }
+
+  async function refreshSiteAccess() {
+    const isSupported = Boolean(chrome.scripting?.registerContentScripts && chrome.permissions?.request);
+    els.groupPages.hidden = !isSupported;
+    if (!isSupported) return;
+    state.hasSiteAccess = await chrome.permissions.contains({ origins: PAGE_TOOLS_ORIGINS });
+    syncPageToolsUI();
+  }
+
+  async function togglePageTool(settingName, isOn) {
+    // Saved before asking: the permission prompt can close this popup, and code after it would never run
+    saveSettings({ [settingName]: isOn });
+    if (isOn) {
+      // Nothing may be awaited before this call, or the browser no longer sees it as a click
+      state.hasSiteAccess = await chrome.permissions.request({ origins: PAGE_TOOLS_ORIGINS }).catch(() => false);
+      if (!state.hasSiteAccess) await saveSettings({ [settingName]: false });
+    }
+    syncPageToolsUI();
   }
 
   function getSelectedLabel(selectEl) {
@@ -843,6 +878,12 @@
     els.toggleHideNative.addEventListener('change', () =>
       saveSettings({ hideNativeCaptions: els.toggleHideNative.checked })
     );
+    els.togglePageChecker.addEventListener('change', () =>
+      togglePageTool('pageCheckerEnabled', els.togglePageChecker.checked)
+    );
+    els.togglePageHighlight.addEventListener('change', () =>
+      togglePageTool('pageHighlightEnabled', els.togglePageHighlight.checked)
+    );
     els.btnClearCache.addEventListener('click', async () => {
       await chrome.storage.local.remove(STORAGE_KEYS.VIDEO_CACHE);
       await refreshCacheButton();
@@ -957,6 +998,7 @@
     // Load cache count and sync account status asynchronously without blocking Popup interaction
     refreshCacheButton().catch(() => {});
     refreshSyncAccountStatus().catch(() => {});
+    refreshSiteAccess().catch(() => {});
   }
 
   init();

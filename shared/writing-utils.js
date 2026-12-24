@@ -28,6 +28,22 @@
     );
   }
 
+  /** Keep underlines in place while typing: drop issues touched by the edit, move the ones after it. */
+  function shiftIssues(issues, oldText, newText) {
+    const maxShared = Math.min(oldText.length, newText.length);
+    let prefix = 0;
+    while (prefix < maxShared && oldText[prefix] === newText[prefix]) prefix++;
+    let suffix = 0;
+    while (suffix < maxShared - prefix && oldText.at(-1 - suffix) === newText.at(-1 - suffix)) suffix++;
+    const editEnd = oldText.length - suffix;
+    const offset = newText.length - oldText.length;
+    return issues
+      .filter((issue) => issue.end < prefix || issue.start > editEnd)
+      .map((issue) =>
+        issue.end < prefix ? issue : { ...issue, start: issue.start + offset, end: issue.end + offset }
+      );
+  }
+
   /** The sentence around a position, so saved words keep a short, useful example. */
   function getSentenceAt(text, position) {
     let sentenceStart = 0;
@@ -74,6 +90,7 @@
     applyReplacement,
     pickCertainIssues,
     applyCertainFixes,
+    shiftIssues,
     getSentenceAt,
     buildVocabularyPattern,
     isProbablyEnglish

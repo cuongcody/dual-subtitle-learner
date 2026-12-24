@@ -17,6 +17,7 @@ A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave,
 - **Speaking Score**: Click any word to highlight and practise saying it (double-click to look up meaning), or press 🎤 to speak the whole line and get a word-by-word % score (Chrome, Edge, Safari).
 - **AI Grammar Breakdown**: One click in the word popup explains the sentence's structure, tense and idioms in your language (own Gemini / Claude key).
 - **Write Tab — Sentence Fixer**: Paste a sentence in the popup to fix its grammar and spelling, see why, get a translation, and click any word to save it. Free and offline checking for English; with your own Gemini / Claude key it fixes any language and adds formal, casual and clearer versions.
+- **On Other Websites (optional, off by default)**: Underlines English spelling and grammar mistakes while you type (checked on your device), highlights your saved words on any page, and looks up any word on double-click.
 - **Mobile Phone Layout (`m.youtube.com`)**: Portrait subtitle strip under the video + landscape fill-screen mode (`⛶` button) with tap-to-lookup dictionary and in-popup `🎤` word practice for iPhone Safari & Firefox Android.
 - **Account Login & Cloud Sync**: Optional Register / Sign In (`dual-subtitle-backend`) to sync your Vocabulary Book (with SRS progress & deletions) and YouTube video transcripts across all your devices.
 

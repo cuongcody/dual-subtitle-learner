@@ -29,7 +29,9 @@
     geminiCustomModel: '',
     claudeApiKey: '',
     claudeModel: 'claude-haiku-5-5',
-    claudeCustomModel: ''
+    claudeCustomModel: '',
+    pageCheckerEnabled: false,
+    pageHighlightEnabled: false
   };
 
   const TRANSLATION_PROVIDER_GROUPS = [
@@ -132,6 +134,7 @@
     EXPLAIN_GRAMMAR: 'DSL_EXPLAIN_GRAMMAR',
     LINT_WRITING: 'DSL_LINT_WRITING',
     FIX_SENTENCE: 'DSL_FIX_SENTENCE',
+    GET_PAGE_TOOLS_CONFIG: 'DSL_GET_PAGE_TOOLS_CONFIG',
     AUTH_REGISTER: 'DSL_AUTH_REGISTER',
     AUTH_LOGIN: 'DSL_AUTH_LOGIN',
     AUTH_LOGOUT: 'DSL_AUTH_LOGOUT',
@@ -148,7 +151,11 @@
     { code: 'vi', label: 'Vietnamese Guide (bikoz, ơbaot)' }
   ];
 
+  // Asked for only when the user turns on a tool for other websites
+  const PAGE_TOOLS_ORIGINS = ['https://*/*', 'http://*/*'];
+
   const api = {
+    PAGE_TOOLS_ORIGINS,
     DEFAULT_SETTINGS,
     TRANSLATION_PROVIDER_GROUPS,
     TRANSLATION_PROVIDERS,
