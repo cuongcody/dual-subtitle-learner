@@ -17,7 +17,7 @@ Watchword CC ("the Extension", formerly Dual Subtitle Learner for YouTube) displ
    - When you click a word, that word is sent to look up its translation, pronunciation and definition. Its sentence is also sent for translation, or to your AI provider if you use one.
    - English words in the captions are sent to look up their pronunciation when "Show pronunciation above words" is on.
 3. **Text in the Write tab (only when you press "Fix it")**
-   - If you choose Claude or Gemini, your text is sent to that provider using your own key. If the request fails, the free check below is used.
+   - If you choose Claude or Gemini, your text is sent to that provider using your own key. If you choose Cloud Claude or Cloud Gemini, it goes through the server you connected to. If the request fails, the free check below is used.
    - If you choose Free, your text is checked inside your browser and, when it is in English, also sent to LanguageTool. The corrected text is sent to the free translation service.
    - Your last text and its result are kept in the browser's memory until you close the browser. They are never synced. If you save a word, the sentence it came from is saved with it.
 4. **Other websites (off by default)**
@@ -35,7 +35,7 @@ Watchword CC ("the Extension", formerly Dual Subtitle Learner for YouTube) displ
 
 Without an account, your settings, vocabulary and cached translations stay in your browser's extension storage (`chrome.storage.local`).
 
-With an account, the data in item 5 is also stored on the server you connected to. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings, API keys and Cloud AI password are not synced.
+With an account, the data in item 5 is also stored on the server you connected to. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings and API keys are not synced.
 
 ## Third-Party Services
 
@@ -47,7 +47,7 @@ To provide translations and definitions, the Extension sends caption text, the v
 - **Datamuse API** (`https://api.datamuse.com`) — for English pronunciation.
 - **Google Gemini API** (`https://generativelanguage.googleapis.com`) — *optional, only if you select Gemini and enter your own API key*, including text you check with Gemini in the Write tab and sentences you ask to have explained with 🧠 Explain grammar.
 - **Anthropic Claude API** (`https://api.anthropic.com`) — *optional, only if you select Claude and enter your own API key*, including text you check with Claude in the Write tab and sentences you ask to have explained with 🧠 Explain grammar.
-- **The Watchword CC server you connect to** — *optional*. With a Cloud engine and its access password, the server passes the captions, video title and looked-up words to Claude or Gemini.
+- **The Watchword CC server you connect to** — *optional*. If your account is allowed to use Cloud AI, the server passes the captions, video title, looked-up words, sentences you ask to have explained and text you check in the Write tab to Claude or Gemini.
 - **Your browser's speech recognition service** — *only when you press 🎤*. Audio is processed by the browser vendor (Chrome and Edge send it to Google's / Microsoft's speech service; Safari uses Apple's). The Extension only receives the recognized text, uses it to compute the score locally, and does not store it.
 
 Your optional API keys are stored strictly locally in `chrome.storage.local` and are only sent directly to the respective AI provider when you choose that provider. We do not collect your browsing history or cookies.

@@ -145,10 +145,10 @@
 
       <div class="settings-groups">
         <details class="settings-group" id="group-engine">
-          <summary><span>Translation engine</span><span id="summary-engine" class="group-value"></span></summary>
+          <summary><span>AI &amp; translation</span><span id="summary-engine" class="group-value"></span></summary>
           <div class="group-body">
             <div class="field">
-              <label for="translation-provider">Engine</label>
+              <label for="translation-provider">Used for subtitles, word lookup, grammar and writing</label>
               <select id="translation-provider"></select>
             </div>
 
@@ -166,7 +166,7 @@
             </div>
 
             <div id="ai-scope-wrap" class="field" hidden>
-              <label for="ai-scope">AI usage scope</label>
+              <label for="ai-scope">Use AI for</label>
               <select id="ai-scope"></select>
             </div>
 
@@ -175,31 +175,14 @@
                 <label for="vps-model" id="vps-model-label">Model</label>
                 <select id="vps-model"></select>
               </div>
-              <div class="field">
-                <label for="vps-password">Access Password</label>
-                <div class="key-row">
-                  <input type="password" id="vps-password" placeholder="Enter access password…" autocomplete="off" />
-                  <button type="button" id="btn-test-vps" class="btn-secondary">Test</button>
-                </div>
+              <div class="key-row">
+                <span class="field-note is-grow">Uses your account under Account &amp; sync. The server decides which accounts are allowed.</span>
+                <button type="button" id="btn-test-vps" class="btn-secondary">Test</button>
               </div>
               <p id="vps-test-status" class="test-status" hidden></p>
             </div>
 
-            <p id="engine-key-note" class="field-note" hidden></p>
-
-            <button type="button" id="btn-clear-cache" class="btn-secondary full-width">
-              Clear cached video translations (0)
-            </button>
-          </div>
-        </details>
-        <details class="settings-group" id="group-ai-keys">
-          <summary><span>AI keys</span><span id="summary-ai-keys" class="group-value"></span></summary>
-          <div class="group-body">
-            <p class="field-note">
-              Add a key to use that AI in the Write tab. Subtitles use it only if you also pick it under Translation engine.
-            </p>
-
-            <div id="ai-config-claude" class="ai-config-card">
+            <div id="ai-config-claude" class="ai-config-card" hidden>
               <div class="field">
                 <label for="claude-model">Claude model</label>
                 <select id="claude-model"></select>
@@ -218,7 +201,7 @@
               <p id="claude-test-status" class="test-status" hidden></p>
             </div>
 
-            <div id="ai-config-gemini" class="ai-config-card">
+            <div id="ai-config-gemini" class="ai-config-card" hidden>
               <div class="field">
                 <label for="gemini-model">Gemini model</label>
                 <select id="gemini-model"></select>
@@ -236,6 +219,12 @@
               </div>
               <p id="gemini-test-status" class="test-status" hidden></p>
             </div>
+
+            <p id="engine-key-note" class="field-note" hidden></p>
+
+            <button type="button" id="btn-clear-cache" class="btn-secondary full-width">
+              Clear cached video translations (0)
+            </button>
           </div>
         </details>
         <details class="settings-group" id="group-subtitles">
@@ -390,7 +379,7 @@
               <li><strong>Click word</strong>: Highlight &amp; practise speaking that word (Chrome, Edge &amp; Safari)</li>
               <li><strong>Double-click word</strong>: Look up meaning, IPA &amp; save to Vocabulary</li>
               <li><strong>🎤</strong> (hover subtitles): say the whole line and get a word-by-word score — Chrome, Edge &amp; Safari</li>
-              <li><strong>🧠 Explain grammar</strong> (word popup): AI breakdown of the sentence — needs your own Gemini or Claude key</li>
+              <li><strong>🧠 Explain grammar</strong> (word popup): AI breakdown of the sentence — needs Claude or Gemini</li>
               <li><strong>V</strong>: Reveal blurred translation line</li>
               <li><strong>Shift + Click</strong> or drag-select: Look up full phrases &amp; idioms</li>
               <li><strong>Drag ⋮⋮</strong> on subtitle box to reposition (double-click to reset)</li>

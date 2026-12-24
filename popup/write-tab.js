@@ -14,8 +14,10 @@
   const FREE_LIMIT_MESSAGE = 'No mistakes found, but the free check can miss some grammar mistakes.';
   const FREE_ENGINE = 'free';
   const AI_ENGINES = {
-    claude: { label: 'Claude', keySetting: 'claudeApiKey' },
-    gemini: { label: 'Gemini', keySetting: 'geminiApiKey' }
+    claude: { label: 'Claude', hasAccess: (settings) => settings.claudeApiKey },
+    gemini: { label: 'Gemini', hasAccess: (settings) => settings.geminiApiKey },
+    vps_claude: { label: 'Cloud Claude', hasAccess: () => host.isSignedIn() },
+    vps_gemini: { label: 'Cloud Gemini', hasAccess: () => host.isSignedIn() }
   };
 
   const els = {
@@ -29,8 +31,9 @@
     cardSlot: document.getElementById('word-card-slot')
   };
 
-  let host = null; // { getSettings, saveSettings, getVocabulary, speakWord, refreshVocabulary } from popup.js
+  let host = null; // { getSettings, isSignedIn, saveSettings, getVocabulary, speakWord, refreshVocabulary } from popup.js
   let result = null;
+  let pickedEngine = ''; // only for this popup; Settings holds the one AI used everywhere
   let requestId = 0;
   let lookupId = 0;
   let draftTimer = 0;
@@ -57,24 +60,21 @@
 
   // --- Choosing who checks: the free check, or an AI the user has a key for ---
 
-  function hasKey(engine) {
-    return Boolean(host.getSettings()[AI_ENGINES[engine].keySetting]?.trim());
-  }
-
   function getAvailableEngines() {
-    return [FREE_ENGINE, ...Object.keys(AI_ENGINES).filter(hasKey)];
+    const settings = host.getSettings();
+    return [FREE_ENGINE, ...Object.keys(AI_ENGINES).filter((engine) => AI_ENGINES[engine].hasAccess(settings))];
   }
 
   function getAiHint(purpose) {
     const hasAi = getAvailableEngines().length > 1;
-    return hasAi ? `Choose an AI above ${purpose}.` : `Add a Claude or Gemini key in Settings ${purpose}.`;
+    return hasAi ? `Choose an AI above ${purpose}.` : `Set up Claude or Gemini in Settings ${purpose}.`;
   }
 
+  /** The AI from Settings, unless another one was picked here since the popup opened. */
   function getEngine() {
-    const { writingEngine, translationProvider } = host.getSettings();
     const available = getAvailableEngines();
-    // Until the user chooses here, follow the AI they already use for subtitles
-    return [writingEngine, translationProvider].find((engine) => available.includes(engine)) || FREE_ENGINE;
+    const candidates = [pickedEngine, host.getSettings().translationProvider];
+    return candidates.find((engine) => available.includes(engine)) || FREE_ENGINE;
   }
 
   function renderEngines() {
@@ -112,7 +112,8 @@
   }
 
   function chooseEngine(engine) {
-    host.saveSettings({ writingEngine: engine });
+    pickedEngine = engine;
+    renderEngines();
   }
 
   // --- Draft: the popup closes on any outside click, so nothing typed may live only in memory ---
@@ -510,5 +511,10 @@
     restoreDraft().catch(() => {});
   }
 
-  globalThis.DSL_WRITE_TAB = { initWriteTab, renderEngines };
+  function followSettingsEngine() {
+    pickedEngine = '';
+    renderEngines();
+  }
+
+  globalThis.DSL_WRITE_TAB = { initWriteTab, renderEngines, followSettingsEngine };
 })();

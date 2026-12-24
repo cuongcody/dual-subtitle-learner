@@ -50,11 +50,11 @@
     aiConfigVps: document.getElementById('ai-config-vps'),
     vpsModelLabel: document.getElementById('vps-model-label'),
     vpsModel: document.getElementById('vps-model'),
-    vpsPassword: document.getElementById('vps-password'),
     btnTestVps: document.getElementById('btn-test-vps'),
     vpsTestStatus: document.getElementById('vps-test-status'),
     engineKeyNote: document.getElementById('engine-key-note'),
-    summaryAiKeys: document.getElementById('summary-ai-keys'),
+    aiConfigGemini: document.getElementById('ai-config-gemini'),
+    aiConfigClaude: document.getElementById('ai-config-claude'),
     geminiModel: document.getElementById('gemini-model'),
     geminiCustomModelWrap: document.getElementById('gemini-custom-model-wrap'),
     geminiCustomModel: document.getElementById('gemini-custom-model'),
@@ -137,6 +137,7 @@
   const state = {
     settings: { ...DEFAULT_SETTINGS },
     hasSiteAccess: false,
+    isSignedIn: false,
     vocabulary: [],
     filter: 'all',
     searchQuery: '',
@@ -176,6 +177,8 @@
     els.freeConfigChromeAi.hidden = provider !== 'chrome_ai';
     els.aiScopeWrap.hidden = !isAiProvider;
     els.aiConfigVps.hidden = !isVps;
+    els.aiConfigGemini.hidden = provider !== 'gemini';
+    els.aiConfigClaude.hidden = provider !== 'claude';
     els.geminiCustomModelWrap.hidden = els.geminiModel.value !== 'custom';
     els.claudeCustomModelWrap.hidden = els.claudeModel.value !== 'custom';
 
@@ -209,7 +212,6 @@
     els.translationProvider.value = state.settings.translationProvider || 'microsoft';
     els.aiScope.value = state.settings.aiScope || 'both';
     els.serverUrl.value = state.settings.serverUrl || '';
-    els.vpsPassword.value = state.settings.vpsPassword || '';
     els.geminiModel.value = state.settings.geminiModel || 'gemini-3.8-flash';
     els.geminiCustomModel.value = state.settings.geminiCustomModel || '';
     els.geminiApiKey.value = state.settings.geminiApiKey || '';
@@ -279,19 +281,22 @@
     globalThis.DSL_WRITE_TAB.renderEngines();
   }
 
-  function renderAiKeyStatus() {
-    const { claudeApiKey, geminiApiKey, translationProvider, serverUrl } = state.settings;
-    const names = { claude: claudeApiKey && 'Claude', gemini: geminiApiKey && 'Gemini' };
-    els.summaryAiKeys.textContent = Object.values(names).filter(Boolean).join(', ') || 'None';
-    const isKeyMissing = names[translationProvider] === '';
-    const isServerMissing = translationProvider.startsWith('vps_') && !serverUrl;
-    const missing = isServerMissing ? 'a server. Add its address under Account & sync' : 'your own key. Add it under AI keys';
-    els.engineKeyNote.hidden = !isKeyMissing && !isServerMissing;
-    els.engineKeyNote.textContent = `This engine needs ${missing} below. Until then, subtitles use a free engine.`;
+  function renderEngineNote() {
+    const { translationProvider, claudeApiKey, geminiApiKey } = state.settings;
+    const cloudNote = !state.isSignedIn && 'Cloud AI needs your account. Sign in under Account & sync below.';
+    const missing = {
+      claude: !claudeApiKey && 'Add your Claude key above.',
+      gemini: !geminiApiKey && 'Add your Gemini key above.',
+      vps_claude: cloudNote,
+      vps_gemini: cloudNote
+    };
+    const note = missing[translationProvider];
+    els.engineKeyNote.hidden = !note;
+    els.engineKeyNote.textContent = note ? `${note} Until then, the free tools are used.` : '';
   }
 
   function renderGroupSummaries() {
-    renderAiKeyStatus();
+    renderEngineNote();
     els.summaryEngine.textContent = getSelectedLabel(els.translationProvider).split(' (')[0];
     els.summarySubtitles.textContent = getSelectedLabel(els.fontSize);
   }
@@ -641,6 +646,8 @@
     els.serverNote.hidden = hasServer;
     els.syncLoggedOut.hidden = signedIn || !hasServer;
     els.syncLoggedIn.hidden = !signedIn;
+    state.isSignedIn = signedIn;
+    renderSettingsViews();
     const signedOutLabel = hasServer ? 'Signed out' : 'Not set up';
     els.summaryAccount.textContent = signedIn ? authInfo.user.email : signedOutLabel;
     if (signedIn) {
@@ -686,9 +693,9 @@
       return;
     }
     if (serverUrl !== state.settings.serverUrl) {
-      // The sign-in and password belong to the old server and must never reach another one
+      // The sign-in belongs to the old server and must never reach another one
       await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.AUTH_LOGOUT });
-      await saveSettings({ serverUrl, vpsPassword: '' });
+      await saveSettings({ serverUrl });
       syncSettingsUI();
     }
     await refreshSyncAccountStatus();
@@ -805,6 +812,7 @@
     els.translationProvider.addEventListener('change', () => {
       saveSettings({ translationProvider: els.translationProvider.value });
       syncProviderPanels();
+      globalThis.DSL_WRITE_TAB.followSettingsEngine();
     });
     els.btnTestChromeAi.addEventListener('click', () =>
       runProviderTest(
@@ -825,9 +833,6 @@
         saveSettings({ claudeModel: els.vpsModel.value });
       }
     });
-    els.vpsPassword.addEventListener('input', () =>
-      saveSettings({ vpsPassword: els.vpsPassword.value.trim() })
-    );
     els.btnTestVps.addEventListener('click', async () => {
       const provider = state.settings.translationProvider;
       els.vpsTestStatus.hidden = false;
@@ -840,8 +845,7 @@
           payload: {
             provider,
             model: els.vpsModel.value,
-            targetLang: state.settings.targetLang || 'vi',
-            vpsPassword: els.vpsPassword.value.trim()
+            targetLang: state.settings.targetLang || 'vi'
           }
         });
         if (res?.ok && res.data?.sample) {
@@ -1054,6 +1058,7 @@
     bindEvents();
     globalThis.DSL_WRITE_TAB.initWriteTab({
       getSettings: () => state.settings,
+      isSignedIn: () => state.isSignedIn,
       saveSettings,
       getVocabulary: () => state.vocabulary,
       speakWord,
@@ -1064,13 +1069,16 @@
       const data = await chrome.storage.local.get([
         STORAGE_KEYS.SETTINGS,
         STORAGE_KEYS.VOCABULARY,
-        STORAGE_KEYS.POPUP_TAB
+        STORAGE_KEYS.POPUP_TAB,
+        STORAGE_KEYS.SYNC_AUTH
       ]);
       state.settings = { ...DEFAULT_SETTINGS, ...(data[STORAGE_KEYS.SETTINGS] || {}) };
       state.vocabulary = Array.isArray(data[STORAGE_KEYS.VOCABULARY])
         ? data[STORAGE_KEYS.VOCABULARY]
         : [];
 
+      // Known at once from storage; refreshSyncAccountStatus() confirms it with the server
+      state.isSignedIn = Boolean(state.settings.serverUrl && data[STORAGE_KEYS.SYNC_AUTH]?.token);
       syncSettingsUI();
       renderVocabulary();
       showTab(data[STORAGE_KEYS.POPUP_TAB]);

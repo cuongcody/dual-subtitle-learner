@@ -128,6 +128,7 @@
     lookupSeq: 0,
     pausedByLookup: false,
     popoverOpen: false,
+    isSignedIn: false,
     lookupPracticeTarget: null, // { text, wordIdx, clip, lineText } for the popup's 🎤 on phones
     phoneLayout: '', // '' | 'panel' | 'fill'
     phoneFillOverride: null, // null follows orientation; true/false after the ⛶ button
@@ -1203,8 +1204,10 @@
       const data = await chrome.storage.local.get([
         STORAGE_KEYS.SETTINGS,
         STORAGE_KEYS.VOCABULARY,
-        STORAGE_KEYS.IPA_CACHE
+        STORAGE_KEYS.IPA_CACHE,
+        STORAGE_KEYS.SYNC_AUTH
       ]);
+      state.isSignedIn = Boolean(data[STORAGE_KEYS.SYNC_AUTH]?.token);
       state.settings = { ...DEFAULT_SETTINGS, ...(data[STORAGE_KEYS.SETTINGS] || {}) };
       const vocab = Array.isArray(data[STORAGE_KEYS.VOCABULARY]) ? data[STORAGE_KEYS.VOCABULARY] : [];
       state.savedWords = new Set(vocab.map((v) => v.normalized || String(v.word || '').toLowerCase()));
@@ -2138,7 +2141,7 @@
     }
     if ((state.settings.aiScope || 'both') !== 'both') return false;
     if (provider === 'vps_claude' || provider === 'vps_gemini') {
-      return Boolean(state.settings.serverUrl && state.settings.vpsPassword?.trim());
+      return hasCloudAccess();
     }
     if (provider === 'gemini') return Boolean(state.settings.geminiApiKey?.trim());
     if (provider === 'claude') return Boolean(state.settings.claudeApiKey?.trim());
@@ -3079,11 +3082,15 @@
     renderPopoverContent(response.data, anchorEl, autoSaved);
   }
 
-  function hasOwnAiKey() {
-    const provider = state.settings.translationProvider;
-    if (provider === 'gemini') return Boolean(state.settings.geminiApiKey?.trim());
-    if (provider === 'claude') return Boolean(state.settings.claudeApiKey?.trim());
-    return false;
+  function hasCloudAccess() {
+    return Boolean(state.settings.serverUrl && state.isSignedIn);
+  }
+
+  function hasAi() {
+    const { translationProvider, geminiApiKey, claudeApiKey } = state.settings;
+    const cloudAccess = hasCloudAccess();
+    const access = { gemini: geminiApiKey, claude: claudeApiKey, vps_claude: cloudAccess, vps_gemini: cloudAccess };
+    return Boolean(access[translationProvider]);
   }
 
   function buildGrammarResultBox(result) {
@@ -3320,7 +3327,7 @@
         ctxTr.textContent = info.contextTranslation;
         ctxWrap.appendChild(ctxTr);
       }
-      if (hasOwnAiKey()) {
+      if (hasAi()) {
         appendGrammarSection(ctxWrap, info.contextSentence, anchorEl);
       }
       state.popoverEl.appendChild(ctxWrap);
@@ -3927,6 +3934,10 @@
   // React to settings or vocabulary changes from Popup in real time
   chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== 'local') return;
+
+    if (changes[STORAGE_KEYS.SYNC_AUTH]) {
+      state.isSignedIn = Boolean(changes[STORAGE_KEYS.SYNC_AUTH].newValue?.token);
+    }
 
     if (changes[STORAGE_KEYS.SETTINGS]?.newValue) {
       const prevTarget = state.settings.targetLang;

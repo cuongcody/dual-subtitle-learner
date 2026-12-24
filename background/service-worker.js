@@ -22,14 +22,12 @@ const DEFAULT_SETTINGS = {
   translationProvider: 'microsoft',
   aiScope: 'both',
   serverUrl: '',
-  vpsPassword: '',
   geminiApiKey: '',
   geminiModel: 'gemini-3.8-flash',
   geminiCustomModel: '',
   claudeApiKey: '',
   claudeModel: 'claude-haiku-5-5',
   claudeCustomModel: '',
-  writingEngine: '',
   writingBands: [],
   pageCheckerEnabled: false,
   pageHighlightEnabled: false
@@ -375,19 +373,21 @@ function sanitizeBatchTranslations(raw, cues) {
   return clean;
 }
 
-/** Versions before 2.2.0 had the server built in and saved it with the settings: keep using that one. */
-async function migrateServerUrl() {
+/** Older versions had the server built in (before 2.2.0) and used a Cloud AI password (before 2.3.0). */
+async function migrateSettings() {
   const data = await chrome.storage.local.get(STORAGE_KEYS.SETTINGS);
   const saved = data[STORAGE_KEYS.SETTINGS];
-  if (!saved?.vpsBaseUrl) return;
-  const { vpsBaseUrl, ...settings } = saved;
-  settings.serverUrl ||= new URL(vpsBaseUrl).origin;
+  if (saved?.vpsBaseUrl === undefined && saved?.vpsPassword === undefined) return;
+  const { vpsBaseUrl, vpsPassword, ...settings } = saved;
+  if (vpsBaseUrl) settings.serverUrl ||= new URL(vpsBaseUrl).origin;
   await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: settings });
 }
 
-function hasCloudAi(settings) {
-  const isCloudEngine = settings.translationProvider === 'vps_claude' || settings.translationProvider === 'vps_gemini';
-  return Boolean(isCloudEngine && settings.serverUrl && settings.vpsPassword?.trim());
+// Settings name for each Cloud AI engine → the provider name the server expects
+const CLOUD_PROVIDERS = { vps_claude: 'claude', vps_gemini: 'gemini' };
+
+async function hasCloudAi(settings) {
+  return Object.hasOwn(CLOUD_PROVIDERS, settings.translationProvider) && Boolean(await getSyncAuth());
 }
 
 function getServerUrl(settings) {
@@ -400,25 +400,28 @@ function getServerUrl(settings) {
   return settings.serverUrl;
 }
 
-async function callVpsAi(endpoint, body, settings, overridePassword = '') {
+async function callVpsAi(endpoint, body, settings) {
   const serverUrl = getServerUrl(settings);
-  const password = String(overridePassword || settings.vpsPassword || '').trim();
-  if (!password) {
-    throw new Error('Please enter your access password.');
+  const auth = await getSyncAuth();
+  if (!auth) {
+    throw new Error('Sign in under Account & sync to use Cloud AI.');
   }
 
   const res = await fetch(`${serverUrl}${CLOUD_AI_PATH}/${endpoint}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
-      Authorization: `Bearer ${password}`
+      Authorization: `Bearer ${auth.token}`
     },
     body: JSON.stringify(body)
   });
 
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.ok) {
-    throw new Error(json?.error || `VPS AI HTTP ${res.status}`);
+    if (res.status === 404) {
+      throw new Error('Your server does not support this yet. Update it first.');
+    }
+    throw new Error(json?.error || `Cloud AI HTTP ${res.status}`);
   }
   return json.data;
 }
@@ -521,7 +524,7 @@ async function translateSubtitle(payload) {
     return { ...res, isAi: false };
   }
 
-  if (useAiForSubtitles && hasCloudAi(settings)) {
+  if (useAiForSubtitles && (await hasCloudAi(settings))) {
     const vpsProvider = provider === 'vps_gemini' ? 'gemini' : 'claude';
     try {
       const data = await callVpsAi(
@@ -793,7 +796,7 @@ async function translateBatch(payload) {
 
   let aiFallbackReason = '';
 
-  if (useAiForSubtitles && hasCloudAi(settings)) {
+  if (useAiForSubtitles && (await hasCloudAi(settings))) {
     const vpsProvider = provider === 'vps_gemini' ? 'gemini' : 'claude';
     try {
       const data = await callVpsAi(
@@ -927,7 +930,7 @@ async function fetchAiWordContext({ word, contextSentence, previousLines = [], v
   }
   if (!contextSentence) return null;
 
-  if (hasCloudAi(settings)) {
+  if (await hasCloudAi(settings)) {
     const vpsProvider = provider === 'vps_gemini' ? 'gemini' : 'claude';
     try {
       const data = await callVpsAi(
@@ -1039,9 +1042,16 @@ function normalizeGrammarExplanation(parsed) {
 }
 
 /**
- * Send one prompt to the user's own Gemini or Claude account and return the raw reply text.
+ * Send one prompt to an AI the user set up (own key or Cloud AI) and return the raw reply text.
  */
-async function requestOwnKeyAi({ provider, settings, prompt, maxOutputTokens }) {
+async function requestAi({ provider, settings, prompt, maxOutputTokens }) {
+  if (Object.hasOwn(CLOUD_PROVIDERS, provider)) {
+    const cloudProvider = CLOUD_PROVIDERS[provider];
+    const model = resolveModelId(cloudProvider, settings);
+    const reply = await callVpsAi('complete', { provider: cloudProvider, model, prompt, maxTokens: maxOutputTokens }, settings);
+    return String(reply?.text || '');
+  }
+
   if (provider === 'gemini' && settings.geminiApiKey?.trim()) {
     const res = await fetchGeminiGenerate({
       model: resolveModelId('gemini', settings),
@@ -1080,7 +1090,7 @@ async function requestOwnKeyAi({ provider, settings, prompt, maxOutputTokens }) 
       : '';
   }
 
-  throw new Error('This needs your own Gemini or Claude API key.');
+  throw new Error('Choose Claude or Gemini in Settings and add a key first.');
 }
 
 async function explainGrammar({ sentence, targetLang, previousLines = [], videoTitle = '' }) {
@@ -1098,7 +1108,7 @@ async function explainGrammar({ sentence, targetLang, previousLines = [], videoT
     videoTitle
   });
 
-  const raw = await requestOwnKeyAi({
+  const raw = await requestAi({
     provider: settings.translationProvider,
     settings,
     prompt,
@@ -1215,7 +1225,7 @@ async function fixSentence({ text, targetLang, provider, bands }) {
     bands: requestedBands,
     targetLang: targetLang || settings.targetLang || 'vi'
   });
-  const raw = await requestOwnKeyAi({ provider, settings, prompt, maxOutputTokens: 12000 });
+  const raw = await requestAi({ provider, settings, prompt, maxOutputTokens: 12000 });
   const result = normalizeSentenceFix(extractJsonObject(raw), requestedBands);
   if (!result) {
     throw new Error('AI returned an unreadable answer. Try again.');
@@ -1580,7 +1590,7 @@ async function lookupWord({
 /**
  * Test user-supplied Gemini or Claude API key from Popup settings.
  */
-async function testProvider({ provider, apiKey, model, targetLang = 'vi', vpsPassword = '' }) {
+async function testProvider({ provider, apiKey, model, targetLang = 'vi' }) {
   const key = String(apiKey || '').trim();
   if (provider === 'free') {
     const res = await translateGoogleRaw('Stay hungry, stay foolish.', 'en', targetLang);
@@ -1600,8 +1610,7 @@ async function testProvider({ provider, apiKey, model, targetLang = 'vi', vpsPas
     const data = await callVpsAi(
       'test',
       { provider: vpsProvider, model, targetLang },
-      settings,
-      vpsPassword
+      settings
     );
     return { provider, sample: data.sample };
   }
@@ -2126,7 +2135,7 @@ async function notifyOpenPages() {
 // Chrome drops registered scripts on every extension update, so onInstalled registers them again
 chrome.runtime.onInstalled.addListener(schedulePageToolsSync);
 chrome.runtime.onInstalled.addListener(() => {
-  migrateServerUrl().catch((err) => console.warn('[DSL] Server address migration failed:', err?.message));
+  migrateSettings().catch((err) => console.warn('[DSL] Settings migration failed:', err?.message));
 });
 chrome.runtime.onStartup?.addListener(schedulePageToolsSync);
 chrome.permissions?.onAdded?.addListener(schedulePageToolsSync);

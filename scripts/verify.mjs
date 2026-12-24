@@ -309,8 +309,8 @@ assert.equal(writingUtils.getSentenceAt('I agree. He has it!\nBye', 21), 'Bye');
 assert.equal(writingUtils.getSentenceAt('no punctuation', 3), 'no punctuation');
 
 // 13. Service worker: explainGrammar (own-key AI grammar breakdown)
-function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint = null, vocabulary = [] }) {
-  const store = { dsl_settings: settings, dsl_vocabulary: vocabulary };
+function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint = null, vocabulary = [], token = '' }) {
+  const store = { dsl_settings: settings, dsl_vocabulary: vocabulary, dsl_sync_auth: token ? { token } : undefined };
   const context = {
     console: { warn() {}, error() {}, log() {} },
     URL,
@@ -338,7 +338,7 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint =
   };
   vm.createContext(context);
   const swSource = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
-  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, mergeVocabularyLists, migrateServerUrl, getSettings, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
+  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, mergeVocabularyLists, migrateSettings, getSettings, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
   context.__sw.sendFrom = (url, type, payload) =>
     new Promise((resolve) => context.__onMessage({ type, payload }, { url }, resolve));
   return context.__sw;
@@ -373,7 +373,7 @@ await assert.rejects(
 await assert.rejects(
   loadServiceWorker({ settings: { translationProvider: 'vps_claude', claudeApiKey: 'CKEY' }, fetchImpl: geminiReply('{}') })
     .explainGrammar({ sentence: 'I love you', targetLang: 'vi' }),
-  /own Gemini or Claude/
+  /access password|server address/
 );
 await assert.rejects(swGrammar.explainGrammar({ sentence: '   ', targetLang: 'vi' }), /Empty sentence/);
 
@@ -411,7 +411,7 @@ await assert.rejects(
 );
 await assert.rejects(
   loadServiceWorker({ settings: { translationProvider: 'microsoft' }, fetchImpl: geminiReply('{}') }).fixSentence({ text: 'Hi', provider: 'gemini' }),
-  /own Gemini or Claude/
+  /add a key first/
 );
 
 assert.doesNotMatch(JSON.parse(fixRequest.init.body).contents[0].parts[0].text, /IELTS/, 'no bands chosen, none asked for');
@@ -546,6 +546,31 @@ assert.deepEqual([[...wordsForJapanese.words], [...wordsForJapanese.savedWords]]
 const resaved = (await swSave.sendFrom(popupUrl, 'DSL_SAVE_WORD', { word: 'run', targetLang: 'vi', contextSentence: 'New' })).data.saved;
 assert.deepEqual([resaved.videoId, resaved.timestamp, resaved.srsLevel, resaved.contextSentence], ['abc', 9, 2, 'New']);
 
+// 13d-2. Cloud AI does the same jobs as an own key: writing fixes and grammar explanations
+const cloudRequests = [];
+const loadCloud = (reply, token = 'signed-in') => loadServiceWorker({
+  token,
+  settings: { translationProvider: 'vps_gemini', serverUrl: 'https://my.example', geminiApiKey: 'GKEY', targetLang: 'vi' },
+  fetchImpl: async (url, init) => {
+    cloudRequests.push({ url: String(url), init, body: JSON.parse(init.body) });
+    return reply;
+  }
+});
+const cloudReply = (text) => ({ ok: true, status: 200, json: async () => ({ ok: true, data: { text } }) });
+assert.equal((await loadCloud(cloudReply(fixReply)).fixSentence({ text: 'She go home.', provider: 'vps_gemini' })).corrected, 'She goes home.');
+assert.equal((await loadCloud(cloudReply('{"structure":"S + V"}')).explainGrammar({ sentence: 'She goes.' })).structure, 'S + V');
+for (const { url, init, body } of cloudRequests) {
+  assert.equal(url, 'https://my.example/dual-subtitle-studio/api/ai/complete');
+  assert.equal(init.headers.Authorization, 'Bearer signed-in');
+  assert.equal(body.provider, 'gemini');
+  assert.ok(!JSON.stringify(init).includes('GKEY'), 'own key is never sent to the server');
+}
+await assert.rejects(
+  loadCloud({ ok: false, status: 404, json: async () => ({ ok: false, error: 'Unknown AI endpoint' }) }).fixSentence({ text: 'Hi', provider: 'vps_claude' }),
+  /server does not support this yet/
+);
+await assert.rejects(loadCloud(cloudReply('{}'), '').fixSentence({ text: 'Hi', provider: 'vps_claude' }), /Sign in/);
+
 // 13e. Service worker: the server address comes from the user, and nothing is sent without one
 const serverRequests = [];
 const loadWithServer = (settings) => loadServiceWorker({
@@ -563,9 +588,9 @@ assert.equal((await signIn({ serverUrl: 'https://my.example' })).ok, true);
 assert.ok(serverRequests.length > 0 && serverRequests.every((url) => url.startsWith('https://my.example/dual-subtitle-backend/api/')));
 const oldSettings = { vpsBaseUrl: 'https://old.example/dual-subtitle-studio', vpsPassword: 'p', targetLang: 'vi' };
 const migrated = loadWithServer(oldSettings);
-await migrated.migrateServerUrl();
+await migrated.migrateSettings();
 assert.deepEqual({ ...(await migrated.getSettings()) }.serverUrl, 'https://old.example', 'updating keeps the server people already use');
-assert.equal((await migrated.getSettings()).vpsPassword, 'p');
+assert.ok(!('vpsPassword' in (await migrated.getSettings())), 'the old password is removed');
 
 // 14. Service worker: first-login migration helpers
 assert.deepEqual({ ...swGrammar.parseLegacyVideoCacheKey('UF8uR6Z6KLc|microsoft|vi') }, {

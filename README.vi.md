@@ -11,14 +11,14 @@ Tiện ích mở rộng đa trình duyệt (Manifest V3) hỗ trợ **Chrome, Mi
 - **Phụ đề song ngữ & Dịch trước 0ms**: Tự động dịch trước toàn bộ video chạy ngầm (kể cả khi đang pause), có vòng tròn `%` tiến độ và lưu cache 20 video gần nhất.
 - **Động cơ dịch Miễn phí & AI**:
   - **Miễn phí**: Microsoft Translate (Natural — Mặc định), Google Translate, và Chrome Built-in Translator offline.
-  - **AI**: Private Cloud AI (dùng mật khẩu) hoặc tự nhập Gemini / Claude API key, tự động lùi về Microsoft Translate khi Cloud AI không khả dụng.
+  - **AI**: Cloud AI (bằng tài khoản được cho phép) hoặc tự nhập Gemini / Claude API key, tự động lùi về Microsoft Translate khi Cloud AI không khả dụng.
 - **Phiên âm IPA chuẩn & Karaoke Highlight**: Hiển thị phiên âm IPA trên từng từ tiếng Anh (từ điển CMU 134k+ từ) và bôi sáng từng từ theo lời nhân vật nói.
 - **Tra từ / cụm từ theo ngữ cảnh**: Click từ (hoặc `Shift+Click` cụm từ) để tự dừng video, xem nghĩa theo ngữ cảnh và tự lưu vào Sổ từ vựng + Ôn tập Cloze + Xuất Anki `.tsv` / CSV.
 - **Tùy biến giao diện tự do**: Đổi màu chữ gốc, bản dịch, highlight, màu nền & độ mờ (0–100%), kéo thả vị trí phụ đề và phím tắt (`A/S/D/V`).
 - **Lặp câu & Giảm tốc độ**: Lặp lại một câu phụ đề (`R` hoặc 🔁) và giảm tốc độ phát xuống 0.75× / 0.5× để nghe rõ đoạn nói nhanh.
 - **Chấm điểm phát âm**: Click vào 1 từ để highlight và đọc thử ngay (double-click để tra nghĩa), hoặc nhấn 🎤 để đọc cả câu phụ đề và xem từ nào đúng/sai cùng điểm % (Chrome, Edge, Safari).
-- **Phân tích ngữ pháp bằng AI**: Một cú nhấp trong popup từ vựng giải thích cấu trúc câu, thì và thành ngữ bằng ngôn ngữ của bạn (cần API key Gemini / Claude riêng).
-- **Tab Write — Sửa câu**: Dán câu vào popup để sửa ngữ pháp và chính tả, xem lý do, xem bản dịch và click vào từ bất kỳ để lưu. Chọn cách kiểm tra: **Free** (LanguageTool kết hợp bộ kiểm tra offline, chỉ tiếng Anh), hoặc **Claude** / **Gemini** bằng API key riêng để sửa mọi ngôn ngữ và có thêm cách nói trang trọng, thân mật, dễ hiểu hơn và theo band IELTS. Thêm key trong Settings → AI keys.
+- **Phân tích ngữ pháp bằng AI**: Một cú nhấp trong popup từ vựng giải thích cấu trúc câu, thì và thành ngữ bằng ngôn ngữ của bạn (cần Claude hoặc Gemini).
+- **Tab Write — Sửa câu**: Dán câu vào popup để sửa ngữ pháp và chính tả, xem lý do, xem bản dịch và click vào từ bất kỳ để lưu. Chọn cách kiểm tra: **Free** (LanguageTool kết hợp bộ kiểm tra offline, chỉ tiếng Anh), hoặc **Claude** / **Gemini** bằng API key riêng để sửa mọi ngôn ngữ và có thêm cách nói trang trọng, thân mật, dễ hiểu hơn và theo band IELTS. AI bạn chọn trong Settings → AI & translation được dùng cho phụ đề, tra từ, ngữ pháp và viết.
 - **Trên các trang web khác (tùy chọn, mặc định tắt)**: Gạch chân lỗi chính tả và ngữ pháp tiếng Anh khi bạn gõ (kiểm tra ngay trên máy), tô sáng từ đã lưu trên mọi trang và double-click vào từ bất kỳ để tra nghĩa.
 - **Giao diện tối ưu cho điện thoại (`m.youtube.com`)**: Dải phụ đề ngay dưới video khi cầm dọc + chế độ tràn màn hình (`⛶`) khi xoay ngang (thay cho iOS fullscreen), tap vào từ để tra nghĩa và luyện đọc `🎤` ngay trong popup trên iPhone Safari & Firefox Android.
 - **Đăng nhập & Đồng bộ đám mây**: Tùy chọn Đăng ký / Đăng nhập (`dual-subtitle-backend`) để tự động đồng bộ Sổ từ vựng (kèm tiến độ SRS & trạng thái xóa) và Transcript/bản dịch video YouTube giữa mọi thiết bị.

@@ -124,6 +124,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 2.3.0 | 2026-12-24 | One AI choice for subtitles, word lookup, grammar and writing, set up in one place. Cloud AI now covers grammar and the Write tab, and uses the account sign-in instead of a password. | Draft |
 | 2.2.0 | 2026-12-24 | No server is built in any more: sync and Cloud AI use the server address the user enters in Settings. One less site permission. Privacy policy updated. | Draft |
 | 2.1.0 | 2026-12-24 | Write tab: rewrite a sentence for chosen IELTS bands (5.5 to 8.0) with your own Claude / Gemini key, and edit any version. New AI keys section in Settings; the Write tab shows only the checkers that are set up. | Draft |
 | 2.0.0 | 2026-12-24 | New name and logo: Watchword CC (formerly Dual Subtitle Learner). Redesigned popup with grouped settings. New Write tab: fixes grammar and spelling, explains the changes and translates, with a free English check (offline checker plus LanguageTool) or your own Claude / Gemini key for any language and formal, casual and clearer versions. Optional tools for other websites, off by default: on-device writing checker, saved-word highlights and double-click lookup. Privacy policy updated. | Draft |

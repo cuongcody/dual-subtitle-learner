@@ -23,14 +23,12 @@
     translationProvider: 'microsoft', // 'microsoft' | 'free' | 'chrome_ai' | 'vps_claude' | 'vps_gemini' | 'gemini' | 'claude'
     aiScope: 'both', // 'both' | 'lookup_only'
     serverUrl: '', // typed in by the user; no server is built in
-    vpsPassword: '',
     geminiApiKey: '',
     geminiModel: 'gemini-3.8-flash',
     geminiCustomModel: '',
     claudeApiKey: '',
     claudeModel: 'claude-haiku-5-5',
     claudeCustomModel: '',
-    writingEngine: '', // '' follows the translation engine | 'free' | 'claude' | 'gemini'
     writingBands: [], // IELTS bands to rewrite for, e.g. [6.5, 7]
     pageCheckerEnabled: false,
     pageHighlightEnabled: false
@@ -46,10 +44,10 @@
       ]
     },
     {
-      label: 'Private Cloud AI (Password Protected)',
+      label: 'Cloud AI (Your Account)',
       options: [
-        { code: 'vps_claude', label: 'Cloud · Claude AI (Password)' },
-        { code: 'vps_gemini', label: 'Cloud · Gemini AI (Password)' }
+        { code: 'vps_claude', label: 'Cloud · Claude AI (Your Account)' },
+        { code: 'vps_gemini', label: 'Cloud · Gemini AI (Your Account)' }
       ]
     },
     {
@@ -64,8 +62,8 @@
   const TRANSLATION_PROVIDERS = TRANSLATION_PROVIDER_GROUPS.flatMap((g) => g.options);
 
   const AI_SCOPES = [
-    { code: 'both', label: 'Subtitles + Word Lookup (Full AI)' },
-    { code: 'lookup_only', label: 'Word Lookup Only (Free Subtitles — Save Cost)' }
+    { code: 'both', label: 'Everything, including subtitles' },
+    { code: 'lookup_only', label: 'Everything except subtitles (saves cost)' }
   ];
 
   const GEMINI_MODELS = [
