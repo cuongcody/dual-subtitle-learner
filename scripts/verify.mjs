@@ -311,6 +311,7 @@ assert.equal(writingUtils.getSentenceAt('no punctuation', 3), 'no punctuation');
 // 13. Service worker: explainGrammar (own-key AI grammar breakdown)
 function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint = null, vocabulary = [], token = '' }) {
   const store = { dsl_settings: settings, dsl_vocabulary: vocabulary, dsl_sync_auth: token ? { token } : undefined };
+  const sessionStore = {};
   const context = {
     console: { warn() {}, error() {}, log() {} },
     URL,
@@ -332,7 +333,10 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint =
       storage: {
         onChanged: { addListener() {} },
         local: { get: async (key) => ({ [key]: store[key] }), set: async (values) => { Object.assign(store, values); } },
-        session: { get: async () => ({}), set: async () => {} }
+        session: {
+          get: async (key) => ({ [key]: sessionStore[key] }),
+          set: async (values) => { Object.assign(sessionStore, values); }
+        }
       }
     }
   };
@@ -394,9 +398,7 @@ const sentenceFix = JSON.parse(JSON.stringify(await swFix.fixSentence({ text: 'S
 assert.deepEqual(sentenceFix, {
   corrected: 'She goes home.',
   translation: 'Cô ấy về nhà.',
-  changes: [{ from: 'go', to: 'goes', why: 'Ngôi thứ ba' }],
-  versions: [{ tone: 'formal', text: 'She returns home.', translation: 'Cô ấy trở về nhà.' }],
-  bands: []
+  changes: [{ from: 'go', to: 'goes', why: 'Ngôi thứ ba' }]
 });
 const fixRequest = grammarRequests.at(-1);
 assert.match(JSON.parse(fixRequest.init.body).contents[0].parts[0].text, /Vietnamese[\s\S]*<text>She go home\.<\/text>/);
@@ -414,24 +416,24 @@ await assert.rejects(
   /add a key first/
 );
 
-assert.doesNotMatch(JSON.parse(fixRequest.init.body).contents[0].parts[0].text, /IELTS/, 'no bands chosen, none asked for');
-const bandReply = JSON.stringify({
-  corrected: 'I agree.',
-  bands: [
-    { band: '7.0', text: 'I fully concur.', translation: 'x', notes: ['a', 2, 'b', 'c', 'd'] },
-    { band: 6.5, text: 'I completely agree.' },
-    { band: 9, text: 'not requested' }
-  ]
-});
-const banded = await loadServiceWorker({ settings: geminiSettings, fetchImpl: geminiReply(bandReply) })
-  .fixSentence({ text: 'I am agree', provider: 'gemini', bands: [7, 6.5, 7, 4, 'x'] });
-assert.deepEqual(JSON.parse(JSON.stringify(banded.bands)), [
-  { band: 6.5, text: 'I completely agree.', translation: '', notes: [] },
-  { band: 7, text: 'I fully concur.', translation: 'x', notes: ['a', 'b', 'c'] }
-]);
-const bandPrompt = JSON.parse(grammarRequests.at(-1).init.body).contents[0].parts[0].text;
-assert.match(bandPrompt, /band 6\.5, 7\./);
-assert.doesNotMatch(bandPrompt, /Band 4/);
+const askForPart = async (reply, payload) => {
+  const sw = loadServiceWorker({ settings: geminiSettings, fetchImpl: geminiReply(reply) });
+  const answer = await sw.fixSentence({ text: 'I am agree', provider: 'gemini', ...payload });
+  return { answer: JSON.parse(JSON.stringify(answer)), prompt: JSON.parse(grammarRequests.at(-1).init.body).contents[0].parts[0].text };
+};
+assert.doesNotMatch(JSON.parse(fixRequest.init.body).contents[0].parts[0].text, /IELTS|casual/, 'the correction asks for nothing else');
+const tones = await askForPart(fixReply, { part: 'tones' });
+assert.deepEqual(tones.answer, { versions: [{ tone: 'formal', text: 'She returns home.', translation: 'Cô ấy trở về nhà.' }] });
+assert.match(tones.prompt, /<text>I am agree<\/text>/);
+const banded = await askForPart(JSON.stringify({ text: ' I fully concur. ', notes: ['a', 2, 'b', 'c', 'd'] }), { part: 'band', band: 7 });
+assert.deepEqual(banded.answer, { versions: [{ text: 'I fully concur.', translation: '', notes: ['a', 'b', 'c'] }] });
+assert.match(banded.prompt, /at band 7 exactly/);
+const requestsBeforeUnknown = grammarRequests.length;
+for (const payload of [{ part: 'band', band: 4 }, { part: 'band' }, { part: 'toString' }]) {
+  await assert.rejects(askForPart('{}', payload), /Unknown writing request/);
+}
+assert.equal(grammarRequests.length, requestsBeforeUnknown);
+await assert.rejects(askForPart('{"versions":[]}', { part: 'tones' }), /unreadable/);
 
 const claudeRequests = [];
 await loadServiceWorker({
@@ -442,6 +444,32 @@ await loadServiceWorker({
   }
 }).fixSentence({ text: 'She go home.', provider: 'claude' });
 assert.equal(claudeRequests[0].init.headers['x-api-key'], 'CKEY', 'writing AI works with a free subtitle engine');
+
+// Haiku skips thinking for lookups and subtitles only; models that reject the setting never get it
+assert.equal(JSON.parse(claudeRequests[0].init.body).thinking, undefined, 'writing keeps its thinking');
+const contextRequests = [];
+const loadLookup = (claudeModel) => loadServiceWorker({
+  settings: { translationProvider: 'claude', claudeApiKey: 'CKEY', claudeModel, targetLang: 'vi' },
+  fetchImpl: async (url, init) => {
+    if (!String(url).includes('anthropic')) return { ok: true, status: 200, json: async () => [[['chạy']]] };
+    contextRequests.push(JSON.parse(init.body));
+    return { ok: true, status: 200, json: async () => ({ content: [{ type: 'text', text: '{"contextualMeaning":"điều hành"}' }] }) };
+  }
+});
+const youTubeUrl = 'https://www.youtube.com/watch?v=abc';
+const swLookup = loadLookup('claude-haiku-5-5');
+const lookUp = (type, payload) => swLookup.sendFrom(youTubeUrl, type, { word: 'run', targetLang: 'vi', contextSentence: 'I run a shop.', ...payload });
+assert.equal((await lookUp('DSL_LOOKUP_WORD', { isAiSkipped: true })).data.aiContext, null);
+assert.equal(contextRequests.length, 0, 'the dictionary answer does not wait for the AI');
+assert.equal((await lookUp('DSL_LOOKUP_WORD_CONTEXT')).data.contextualMeaning, 'điều hành');
+assert.equal((await lookUp('DSL_LOOKUP_WORD_CONTEXT', { word: 'Run' })).data.contextualMeaning, 'điều hành');
+assert.equal(contextRequests.length, 1, 'the same word in the same sentence is asked once');
+await lookUp('DSL_LOOKUP_WORD_CONTEXT', { contextSentence: 'I run fast.' });
+assert.equal(contextRequests.length, 2, 'another sentence is another meaning');
+assert.deepEqual(contextRequests[0].thinking, { type: 'disabled' });
+await loadLookup('claude-sonnet-5-5').sendFrom(youTubeUrl, 'DSL_LOOKUP_WORD_CONTEXT', { word: 'run', contextSentence: 'I run.' });
+assert.equal(contextRequests[2].thinking, undefined);
+assert.equal((await swLookup.sendFrom('https://news.example/', 'DSL_LOOKUP_WORD_CONTEXT', {})).error, 'Not allowed');
 
 // Free check: offline issues plus LanguageTool
 const thinking = 'I thinking. She go yesterday.';
@@ -559,6 +587,7 @@ const loadCloud = (reply, token = 'signed-in') => loadServiceWorker({
 const cloudReply = (text) => ({ ok: true, status: 200, json: async () => ({ ok: true, data: { text } }) });
 assert.equal((await loadCloud(cloudReply(fixReply)).fixSentence({ text: 'She go home.', provider: 'vps_gemini' })).corrected, 'She goes home.');
 assert.equal((await loadCloud(cloudReply('{"structure":"S + V"}')).explainGrammar({ sentence: 'She goes.' })).structure, 'S + V');
+assert.ok(cloudRequests[1].body.maxTokens >= 4000, 'room for a whole grammar explanation');
 for (const { url, init, body } of cloudRequests) {
   assert.equal(url, 'https://my.example/dual-subtitle-studio/api/ai/complete');
   assert.equal(init.headers.Authorization, 'Bearer signed-in');

@@ -124,6 +124,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 2.4.0 | 2026-12-24 | Faster AI: the Write tab shows the correction first and fills in the rest, the dictionary shows before the AI meaning, repeated lookups are instant, and grammar explanations are no longer cut off. | Draft |
 | 2.3.0 | 2026-12-24 | One AI choice for subtitles, word lookup, grammar and writing, set up in one place. Cloud AI now covers grammar and the Write tab, and uses the account sign-in instead of a password. | Draft |
 | 2.2.0 | 2026-12-24 | No server is built in any more: sync and Cloud AI use the server address the user enters in Settings. One less site permission. Privacy policy updated. | Draft |
 | 2.1.0 | 2026-12-24 | Write tab: rewrite a sentence for chosen IELTS bands (5.5 to 8.0) with your own Claude / Gemini key, and edit any version. New AI keys section in Settings; the Write tab shows only the checkers that are set up. | Draft |

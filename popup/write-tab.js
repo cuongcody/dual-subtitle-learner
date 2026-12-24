@@ -37,6 +37,7 @@
   let requestId = 0;
   let lookupId = 0;
   let draftTimer = 0;
+  const partSlots = new Map(); // part of the shown result → its element
 
   async function requestBackground(type, payload) {
     const res = await chrome.runtime.sendMessage({ type, payload });
@@ -135,6 +136,10 @@
     if (!draft || els.input.value) return;
     els.input.value = draft.text || '';
     result = draft.result || null;
+    // The popup closed before these arrived, and their replies went with it
+    for (const part of result?.parts || []) {
+      if (part.status === 'pending') Object.assign(part, { status: 'failed', error: 'Not finished' });
+    }
     syncInputState();
     renderResult();
   }
@@ -185,7 +190,7 @@
       corrected: text,
       translation,
       changes,
-      versions: [],
+      parts: [],
       issues: check.issues
     };
   }
@@ -206,14 +211,35 @@
     });
   }
 
+  /** Load one extra part of a result, and show it only if that result is still on screen. */
+  async function loadPart(owner, part) {
+    part.status = 'pending';
+    if (result === owner) renderPart(part);
+    try {
+      const { versions } = await requestBackground(MESSAGE_TYPES.FIX_SENTENCE, {
+        text: owner.original,
+        provider: owner.engine,
+        targetLang: owner.targetLang,
+        part: part.type,
+        band: part.band
+      });
+      Object.assign(part, { status: 'ready', versions });
+    } catch (err) {
+      Object.assign(part, { status: 'failed', error: err.message });
+    }
+    if (result !== owner) return;
+    renderPart(part);
+    saveDraft();
+  }
+
   async function fixWithAi(text, engine) {
-    const fix = await requestBackground(MESSAGE_TYPES.FIX_SENTENCE, {
-      text,
-      provider: engine,
-      bands: host.getSettings().writingBands,
-      targetLang: host.getSettings().targetLang
-    });
-    return { engine, original: text, issues: [], ...fix };
+    const { writingBands, targetLang } = host.getSettings();
+    const bands = IELTS_BANDS.filter((band) => writingBands.includes(band));
+    const parts = [...bands.map((band) => ({ type: 'band', band })), { type: 'tones' }];
+    const fix = { engine, targetLang, original: text, issues: [], parts };
+    parts.forEach((part) => loadPart(fix, part));
+    const correction = await requestBackground(MESSAGE_TYPES.FIX_SENTENCE, { text, provider: engine, targetLang, part: 'correction' });
+    return Object.assign(fix, correction);
   }
 
   function setSuggestionsDisabled(isDisabled) {
@@ -462,10 +488,43 @@
     return section;
   }
 
+  function createPartItems(part) {
+    const title = part.type === 'band' ? `Band ${part.band.toFixed(1)}` : '';
+    if (part.status === 'ready') {
+      return part.versions.map((version) => createVersionItem({ title: title || TONE_LABELS[version.tone], ...version }));
+    }
+    const item = createElement('div', 'write-item');
+    if (title) item.append(createSectionHeader(title));
+    if (part.status === 'pending') {
+      item.append(createElement('p', 'field-note', 'Writing…'));
+      return [item];
+    }
+    const owner = result;
+    const note = createElement('p', 'field-note is-error', `${part.error}. `.replace('.. ', '. '));
+    note.append(createButton('btn-secondary', 'Try again', () => loadPart(owner, part)));
+    item.append(note);
+    return [item];
+  }
+
+  /** Redraw one part only, so the text being read or clicked above it stays in place. */
+  function renderPart(part) {
+    partSlots.get(part)?.replaceChildren(...createPartItems(part));
+  }
+
+  function createPartSlots(parts) {
+    return parts.map((part) => {
+      const slot = createElement('div', 'write-part');
+      partSlots.set(part, slot);
+      renderPart(part);
+      return slot;
+    });
+  }
+
   function renderResult() {
     els.result.replaceChildren();
+    partSlots.clear();
     if (!result) return;
-    const { engine, original, corrected, changes, versions, issues, bands = [] } = result;
+    const { engine, original, corrected, changes, issues, parts } = result;
     const isAi = Object.hasOwn(AI_ENGINES, engine);
     if (original === corrected && issues.length === 0) {
       els.result.append(createElement('p', 'write-praise', isAi ? '✓ Looks good. No mistakes found.' : FREE_LIMIT_MESSAGE));
@@ -473,15 +532,13 @@
     els.result.append(createCorrectedSection());
     if (issues.length) els.result.append(createListSection('Please check', issues.map(createIssueItem)));
     if (changes.length) els.result.append(createListSection('Why', changes.map(createChangeItem)));
-    if (bands.length) {
-      const items = bands.map((version) => createVersionItem({ title: `Band ${version.band.toFixed(1)}`, ...version }));
-      items.push(createElement('p', 'field-note', 'Written by AI to match each band. Not an official IELTS score.'));
-      els.result.append(createListSection('IELTS versions', items));
+    const bandParts = parts.filter((part) => part.type === 'band');
+    if (bandParts.length) {
+      const note = createElement('p', 'field-note', 'Written by AI to match each band. Not an official IELTS score.');
+      els.result.append(createListSection('IELTS versions', [...createPartSlots(bandParts), note]));
     }
-    if (versions.length) {
-      const items = versions.map((version) => createVersionItem({ title: TONE_LABELS[version.tone], ...version }));
-      els.result.append(createListSection('Other ways to say it', items));
-    }
+    const toneParts = parts.filter((part) => part.type === 'tones');
+    if (toneParts.length) els.result.append(createListSection('Other ways to say it', createPartSlots(toneParts)));
     els.result.append(createElement('p', 'field-note', getCheckedByText(result)));
   }
 

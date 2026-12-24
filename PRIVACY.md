@@ -33,7 +33,7 @@ Watchword CC ("the Extension", formerly Dual Subtitle Learner for YouTube) displ
 
 ## How Data Is Stored
 
-Without an account, your settings, vocabulary and cached translations stay in your browser's extension storage (`chrome.storage.local`).
+Without an account, your settings, vocabulary and cached translations stay in your browser's extension storage (`chrome.storage.local`). AI meanings of recently looked-up words, with their sentences, and your Write tab draft are kept only until you close the browser.
 
 With an account, the data in item 5 is also stored on the server you connected to. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings and API keys are not synced.
 

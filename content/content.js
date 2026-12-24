@@ -3034,7 +3034,7 @@
     state.popoverEl.append(loadingHeader, statusEl);
     positionPopover(anchorEl);
 
-    const response = await sendMessage(MESSAGE_TYPES.LOOKUP_WORD, {
+    const request = {
       word: cleanWord,
       sourceLang: state.settings.sourceLang,
       targetLang: state.settings.targetLang,
@@ -3042,44 +3042,57 @@
       contextTranslation,
       previousLines: state.recentLines.slice(-3),
       videoTitle: getCurrentVideoTitle()
-    });
-
-    if (seq !== state.lookupSeq || !state.popoverOpen) return;
+    };
+    // Taken now: the video may have moved on by the time the word is saved
+    const source = {
+      videoTitle: request.videoTitle,
+      videoId: getCurrentVideoId(),
+      timestamp: state.videoEl ? state.videoEl.currentTime : 0,
+      targetLang: request.targetLang
+    };
+    const isAiExpected = hasAi() && Boolean(contextSentence);
+    // The AI takes longer than the dictionary, so it must not hold the dictionary back
+    const aiRequest = isAiExpected ? sendMessage(MESSAGE_TYPES.LOOKUP_WORD_CONTEXT, request) : null;
+    const response = await sendMessage(MESSAGE_TYPES.LOOKUP_WORD, { ...request, isAiSkipped: true });
+    const isStillOpen = () => seq === state.lookupSeq && state.popoverOpen;
 
     if (!response?.ok || !response.data) {
-      statusEl.textContent = 'Unable to look up this word right now. Please try again.';
+      if (isStillOpen()) statusEl.textContent = 'Unable to look up this word right now. Please try again.';
       return;
     }
 
-    // Auto-save looked-up word/phrase to Vocabulary when enabled
-    let autoSaved = false;
-    const normalized = response.data.word.toLowerCase();
-    if (state.settings.autoSaveOnLookup && !state.savedWords.has(normalized)) {
-      const firstDef = Array.isArray(response.data.definitions) ? response.data.definitions[0] : null;
-      const saveRes = await sendMessage(MESSAGE_TYPES.SAVE_WORD, {
-        word: response.data.word,
-        phonetic: response.data.phonetic,
-        audioUrl: response.data.audioUrl,
-        partOfSpeech:
-          firstDef?.partOfSpeech || response.data.dictEntries?.[0]?.partOfSpeech || '',
-        translation: response.data.translation,
-        definition: firstDef?.definition || '',
-        contextSentence: response.data.contextSentence,
-        contextTranslation: response.data.contextTranslation,
-        videoTitle: getCurrentVideoTitle(),
-        videoId: getCurrentVideoId(),
-        timestamp: state.videoEl ? state.videoEl.currentTime : 0,
-        targetLang: state.settings.targetLang
-      });
-      if (saveRes?.ok) {
-        state.savedWords.add(normalized);
-        state.savedWordsVersion++;
-        autoSaved = true;
-        scheduleRender();
-      }
+    const info = response.data;
+    const popover = isStillOpen() ? renderPopoverContent(info, anchorEl, source, isAiExpected) : null;
+
+    if (isAiExpected) {
+      const aiReply = await aiRequest;
+      info.aiContext = aiReply?.data || null;
+      info.translation = info.aiContext?.contextualMeaning || info.translation;
+      if (isStillOpen()) popover?.showAiContext();
     }
 
-    renderPopoverContent(response.data, anchorEl, autoSaved);
+    const isSaveNeeded = state.settings.autoSaveOnLookup && !state.savedWords.has(info.word.toLowerCase());
+    if (isSaveNeeded && (await saveLookedUpWord(info, source))) popover?.markAutoSaved();
+  }
+
+  async function saveLookedUpWord(info, source) {
+    const firstDef = Array.isArray(info.definitions) ? info.definitions[0] : null;
+    const res = await sendMessage(MESSAGE_TYPES.SAVE_WORD, {
+      word: info.word,
+      phonetic: info.phonetic,
+      audioUrl: info.audioUrl,
+      partOfSpeech: firstDef?.partOfSpeech || info.dictEntries?.[0]?.partOfSpeech || '',
+      translation: info.translation,
+      definition: firstDef?.definition || '',
+      contextSentence: info.contextSentence,
+      contextTranslation: info.contextTranslation,
+      ...source
+    });
+    if (!res?.ok) return false;
+    state.savedWords.add(info.word.toLowerCase());
+    state.savedWordsVersion++;
+    scheduleRender();
+    return true;
   }
 
   function hasCloudAccess() {
@@ -3183,8 +3196,32 @@
     containerEl.appendChild(btn);
   }
 
-  function renderPopoverContent(info, anchorEl, autoSaved = false) {
-    if (!state.popoverEl) return;
+  function buildAiContextBox(aiContext) {
+    const box = document.createElement('div');
+    box.className = 'dsl-ai-box';
+
+    const badge = document.createElement('div');
+    badge.className = 'dsl-ai-badge';
+    badge.textContent = aiContext.provider === 'claude' ? 'Claude Context' : 'Gemini Context';
+    box.appendChild(badge);
+
+    if (aiContext.phrase) {
+      const phraseEl = document.createElement('div');
+      phraseEl.className = 'dsl-ai-phrase';
+      phraseEl.textContent = aiContext.phrase;
+      box.appendChild(phraseEl);
+    }
+
+    if (aiContext.nuance) {
+      const nuanceEl = document.createElement('div');
+      nuanceEl.textContent = aiContext.nuance;
+      box.appendChild(nuanceEl);
+    }
+    return box;
+  }
+
+  function renderPopoverContent(info, anchorEl, source, isAiPending) {
+    let autoSaved = false;
     state.popoverEl.replaceChildren();
 
     const normalized = info.word.toLowerCase();
@@ -3239,39 +3276,19 @@
     header.append(titleGroup, topActions);
     state.popoverEl.appendChild(header);
 
-    // Primary translation
-    if (info.translation) {
-      const meaningEl = document.createElement('div');
-      meaningEl.className = 'dsl-pop-meaning';
-      meaningEl.textContent = info.translation;
-      state.popoverEl.appendChild(meaningEl);
+    const meaningEl = document.createElement('div');
+    meaningEl.className = 'dsl-pop-meaning';
+    meaningEl.textContent = info.translation;
+    meaningEl.hidden = !info.translation;
+
+    const aiSlot = document.createElement('div');
+    if (isAiPending) {
+      const pendingEl = document.createElement('div');
+      pendingEl.className = 'dsl-pop-status';
+      pendingEl.textContent = 'Checking the meaning in this sentence…';
+      aiSlot.appendChild(pendingEl);
     }
-
-    // AI contextual nuance (Gemini / Claude)
-    if (info.aiContext && (info.aiContext.phrase || info.aiContext.nuance)) {
-      const aiBox = document.createElement('div');
-      aiBox.className = 'dsl-ai-box';
-
-      const badge = document.createElement('div');
-      badge.className = 'dsl-ai-badge';
-      badge.textContent =
-        info.aiContext.provider === 'claude' ? 'Claude Context' : 'Gemini Context';
-      aiBox.appendChild(badge);
-
-      if (info.aiContext.phrase) {
-        const phraseEl = document.createElement('div');
-        phraseEl.className = 'dsl-ai-phrase';
-        phraseEl.textContent = info.aiContext.phrase;
-        aiBox.appendChild(phraseEl);
-      }
-
-      if (info.aiContext.nuance) {
-        const nuanceEl = document.createElement('div');
-        nuanceEl.textContent = info.aiContext.nuance;
-        aiBox.appendChild(nuanceEl);
-      }
-      state.popoverEl.appendChild(aiBox);
-    }
+    state.popoverEl.append(meaningEl, aiSlot);
 
     // Dictionary entries by part of speech
     if (Array.isArray(info.dictEntries) && info.dictEntries.length > 0) {
@@ -3364,28 +3381,8 @@
             scheduleRender();
           }
         } else {
-          const res = await sendMessage(MESSAGE_TYPES.SAVE_WORD, {
-            word: info.word,
-            phonetic: info.phonetic,
-            audioUrl: info.audioUrl,
-            partOfSpeech:
-              firstDef?.partOfSpeech || info.dictEntries?.[0]?.partOfSpeech || '',
-            translation: info.translation,
-            definition: firstDef?.definition || '',
-            contextSentence: info.contextSentence,
-            contextTranslation: info.contextTranslation,
-            videoTitle: getCurrentVideoTitle(),
-            videoId: getCurrentVideoId(),
-            timestamp: state.videoEl ? state.videoEl.currentTime : 0,
-            targetLang: state.settings.targetLang
-          });
-          if (res?.ok) {
-            isSaved = true;
-            state.savedWords.add(normalized);
-            state.savedWordsVersion++;
-            syncSaveBtn();
-            scheduleRender();
-          }
+          isSaved = await saveLookedUpWord(info, source);
+          syncSaveBtn();
         }
       } finally {
         saveBtn.disabled = false;
@@ -3396,6 +3393,21 @@
     state.popoverEl.appendChild(footer);
 
     requestAnimationFrame(() => positionPopover(anchorEl));
+
+    return {
+      showAiContext() {
+        meaningEl.textContent = info.translation;
+        meaningEl.hidden = !info.translation;
+        const hasDetails = Boolean(info.aiContext?.phrase || info.aiContext?.nuance);
+        aiSlot.replaceChildren(...(hasDetails ? [buildAiContextBox(info.aiContext)] : []));
+        positionPopover(anchorEl);
+      },
+      markAutoSaved() {
+        autoSaved = true;
+        isSaved = true;
+        syncSaveBtn();
+      }
+    };
   }
 
   function observeCaptionContainer() {

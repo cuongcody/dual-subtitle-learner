@@ -535,7 +535,7 @@ body {
   color: var(--danger);
 }
 
-.write-status .btn-secondary {
+:is(.write-status, .write-part) .btn-secondary {
   min-height: 28px;
 }
 
@@ -548,6 +548,12 @@ body {
 
 .write-result p {
   margin: 0;
+}
+
+.write-part {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
 .write-section {
@@ -620,7 +626,7 @@ body {
   color: var(--success);
 }
 
-.write-item + .write-item {
+:is(.write-item + .write-item, .write-part + .write-part > .write-item:first-child) {
   padding-top: var(--space-2);
   border-top: 1px solid var(--border);
 }
