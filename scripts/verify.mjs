@@ -54,6 +54,7 @@ const jsFiles = [
   'shared/word-stress.js',
   'shared/word-card.js',
   'shared/vocab-merge.js',
+  'shared/review-queue.js',
   'background/service-worker.js',
   'content/page-bridge.js',
   'content/content.js',
@@ -792,5 +793,20 @@ assert.equal(mergeOne(localWord, deletion).word, 'settle', 'a word saved again a
   await vm.runInNewContext(`${worker}\nsyncVocabularyWithServer();`, sandbox);
   assert.equal(store.dsl_vocabulary[0].srsLevel, 2, 'a rating made during a sync is kept');
 }
+
+// 22. Review cards already answered on another device
+const reviewQueue = require(path.join(root, 'shared/review-queue.js'));
+const now = 1_800_000_000_000;
+assert.equal(reviewQueue.isWordDue({ nextReviewAt: 0 }, now), true);
+assert.equal(reviewQueue.isWordDue({ nextReviewAt: new Date(now - 1).toISOString() }, now), true);
+assert.equal(reviewQueue.isWordDue({ nextReviewAt: now + 1 }, now), false);
+assert.equal(reviewQueue.isWordDue({ nextReviewAt: 0, mastered: true }, now), false);
+const queueCards = ['a', 'b', 'c', 'd', 'a'].map((id) => ({ id }));
+const latestWords = [{ id: 'a', nextReviewAt: now + 9 }, { id: 'b', nextReviewAt: now + 9 }, { id: 'c', nextReviewAt: 0 }];
+assert.deepEqual(
+  reviewQueue.dropReviewedCards(queueCards, 1, latestWords, new Set(['a']), now).map(({ id }) => id),
+  ['a', 'c', 'a'],
+  'answered, removed and no longer due cards go; finished ones and those rated Again stay'
+);
 
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');

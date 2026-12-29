@@ -20,6 +20,7 @@
     makeClozeSentence,
     computeNextSrs
   } = globalThis.DSL_TEXT_UTILS;
+  const { isWordDue, dropReviewedCards } = globalThis.DSL_REVIEW_QUEUE;
 
   const els = {
     toggleEnabled: document.getElementById('toggle-enabled'),
@@ -142,6 +143,9 @@
     filter: 'all',
     searchQuery: '',
     reviewQueue: [],
+    reviewAgainIds: new Set(),
+    isPracticingAll: false,
+    isRating: false,
     reviewIndex: 0
   };
 
@@ -388,11 +392,7 @@
 
   function getDueVocabulary() {
     const now = Date.now();
-    return state.vocabulary.filter((item) => {
-      if (item.mastered) return false;
-      if (!item.nextReviewAt) return true;
-      return new Date(item.nextReviewAt).getTime() <= now;
-    });
+    return state.vocabulary.filter((item) => isWordDue(item, now));
   }
 
   function updateStats() {
@@ -544,8 +544,33 @@
   function startReviewSession(practiceAll = false) {
     const source = practiceAll ? [...state.vocabulary] : getDueVocabulary();
     state.reviewQueue = source;
+    state.reviewAgainIds = new Set();
+    state.isPracticingAll = practiceAll;
     state.reviewIndex = 0;
     renderReviewCard();
+  }
+
+  /** Words can be reviewed on another device while this session is open. */
+  function dropCardsReviewedElsewhere() {
+    if (state.isPracticingAll) return;
+    const current = state.reviewQueue[state.reviewIndex];
+    const isAnswerShown = !els.reviewAnswer.hidden;
+    state.reviewQueue = dropReviewedCards(
+      state.reviewQueue,
+      state.reviewIndex + (isAnswerShown ? 1 : 0),
+      state.vocabulary,
+      state.reviewAgainIds,
+      Date.now()
+    );
+    if (current && state.reviewQueue[state.reviewIndex] !== current) renderReviewCard();
+  }
+
+  /** Change one word in storage, leaving every other word as the latest sync left it. */
+  async function updateStoredWord(id, change) {
+    const data = await chrome.storage.local.get(STORAGE_KEYS.VOCABULARY);
+    const latest = Array.isArray(data[STORAGE_KEYS.VOCABULARY]) ? data[STORAGE_KEYS.VOCABULARY] : [];
+    state.vocabulary = latest.map((item) => (item.id === id ? { ...item, ...change(item) } : item));
+    await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: state.vocabulary });
   }
 
   function renderReviewCard() {
@@ -589,35 +614,42 @@
 
   async function rateCurrentCard(rating) {
     const item = state.reviewQueue[state.reviewIndex];
-    if (!item) return;
+    // A second quick click would rate the same card twice
+    if (!item || state.isRating) return;
+    state.isRating = true;
+    try {
+      await saveRating(item, rating);
+    } finally {
+      state.isRating = false;
+    }
+  }
 
-    // The word may have been reviewed on another device since this session started
-    const current = state.vocabulary.find((v) => v.id === item.id) || item;
-    const srsUpdate = computeNextSrs(current, rating);
+  async function saveRating(item, rating) {
     const now = Date.now();
-    state.vocabulary = state.vocabulary.map((v) =>
-      v.id === item.id ? { ...v, ...srsUpdate, updatedAt: now } : v
-    );
-    await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: state.vocabulary });
-    triggerVocabSyncSilently();
+    let srsUpdate = computeNextSrs(item, rating);
+    await updateStoredWord(item.id, (latest) => {
+      srsUpdate = computeNextSrs(latest, rating);
+      return { ...srsUpdate, updatedAt: now };
+    });
 
     if (rating === 'again') {
       // Re-insert near the end of current session so learner practices it again
       state.reviewQueue.push({ ...item, ...srsUpdate, updatedAt: now });
+      state.reviewAgainIds.add(item.id);
     }
     state.reviewIndex++;
     renderVocabulary();
     renderReviewCard();
+    triggerVocabSyncSilently();
   }
 
   async function toggleMastered(id) {
     const now = Date.now();
-    state.vocabulary = state.vocabulary.map((item) =>
-      item.id === id
-        ? { ...item, mastered: !item.mastered, lastReviewedAt: new Date(now).toISOString(), updatedAt: now }
-        : item
-    );
-    await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: state.vocabulary });
+    await updateStoredWord(id, (latest) => ({
+      mastered: !latest.mastered,
+      lastReviewedAt: new Date(now).toISOString(),
+      updatedAt: now
+    }));
     triggerVocabSyncSilently();
     renderVocabulary();
   }
@@ -737,14 +769,16 @@
   }
 
   /** Words reviewed on another device would still look due without this. */
-  async function syncVocabularyOnOpen() {
+  async function syncAndShowVocabulary() {
     if (!state.isSignedIn) return;
     const res = await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.SYNC_VOCAB_NOW });
-    if (res?.ok) await reloadVocabularyFromStorage();
+    if (!res?.ok) return;
+    await reloadVocabularyFromStorage();
+    dropCardsReviewedElsewhere();
   }
 
   function triggerVocabSyncSilently() {
-    chrome.runtime.sendMessage({ type: MESSAGE_TYPES.SYNC_VOCAB_NOW }).catch(() => {});
+    syncAndShowVocabulary().catch(() => {});
   }
 
   async function handleAuthSubmit(mode) {
@@ -1103,7 +1137,7 @@
     refreshCacheButton().catch(() => {});
     refreshSyncAccountStatus().catch(() => {});
     refreshSiteAccess().catch(() => {});
-    syncVocabularyOnOpen().catch(() => {});
+    triggerVocabSyncSilently();
   }
 
   init();
