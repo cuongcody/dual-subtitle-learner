@@ -46,10 +46,12 @@
   };
 
   const MAX_CACHE_SIZE = 20000;
-  const MAX_PERSISTED_VIDEOS = 25;
+  // A video takes two entries when its AI and free lines are both saved
+  const MAX_PERSISTED_TRANSCRIPTS = 50;
   // chrome.storage.local caps at 10 MB; leave headroom so vocabulary and settings writes never hit quota
   const MAX_VIDEO_CACHE_BYTES = 4 * 1024 * 1024;
   const PREFETCH_WINDOW_SIZE = 15;
+  const PERSIST_INTERVAL_MS = 1500;
   const FREE_DEBOUNCE_MS = 100;
   const AI_DEBOUNCE_MS = 320;
 
@@ -117,7 +119,7 @@
     sessionAiFallback: false,
     sessionAiFallbackReason: '',
     loadedVideoCacheKey: '',
-    lastSyncedTranscriptSig: '',
+    syncedTranscriptBuckets: new Map(), // storage key -> how much of it the server already has
     persistCacheTimer: null,
     lastRenderedSourceText: '',
     lastSavedWordsVersion: 0,
@@ -2175,6 +2177,18 @@
     return `${provider}|${state.settings.sourceLang}|${state.settings.targetLang}|${text}`;
   }
 
+  /**
+   * Translation to show for a line, or null when it still has to be requested.
+   * After a fallback a finished AI line stays as good as a free one, so neither is requested again.
+   */
+  function findCachedTranslation(text) {
+    const isAiWanted = isFullAiMode();
+    const aiText = isAiWanted || state.sessionAiFallback ? state.translationCache.get(getCacheKey(text, 'ai')) : '';
+    if (aiText) return { text: aiText, isAi: true };
+    const freeText = isAiWanted ? '' : state.translationCache.get(getCacheKey(text, 'free'));
+    return freeText ? { text: freeText, isAi: false } : null;
+  }
+
   function pushRecentLine(line) {
     const clean = String(line || '').trim();
     if (!clean || clean.length < 4) return;
@@ -2191,66 +2205,63 @@
     }
   }
 
-  function getVideoPersistKey(videoId = getCurrentVideoId()) {
+  function getVideoPersistKey(videoId, stage) {
     if (!videoId) return '';
-    const stage = isFullAiMode() ? 'ai' : 'free';
     const provider = stage === 'ai' ? state.settings.translationProvider || 'microsoft' : getActiveFreeProvider();
     return `${videoId}|${provider}|${state.settings.targetLang || 'vi'}`;
   }
 
   async function hydrateVideoTranslationCache(videoId = getCurrentVideoId()) {
-    const vKey = getVideoPersistKey(videoId);
-    if (!vKey || state.loadedVideoCacheKey === vKey) return 0;
+    // The free lines are loaded as well: if the AI fails again, they are used instead of being translated again
+    const stages = isFullAiMode() ? ['ai', 'free'] : ['free'];
+    const vKey = getVideoPersistKey(videoId, stages[0]);
+    if (!vKey || state.loadedVideoCacheKey === vKey) return;
     state.loadedVideoCacheKey = vKey;
+    await Promise.all(stages.map((stage) => hydrateStage(videoId, stage)));
+  }
 
+  async function hydrateStage(videoId, stage) {
     try {
       const data = await chrome.storage.local.get(STORAGE_KEYS.VIDEO_CACHE);
-      const store = data[STORAGE_KEYS.VIDEO_CACHE];
-      const entry = store && typeof store === 'object' ? store[vKey] : null;
-      const stage = isFullAiMode() ? 'ai' : 'free';
-      let mapObj = entry && entry.map && typeof entry.map === 'object' ? entry.map : null;
+      const entry = data[STORAGE_KEYS.VIDEO_CACHE]?.[getVideoPersistKey(videoId, stage)];
+      let translations = entry?.map;
 
       // If not cached locally, try pulling from Cloud Sync server (when signed in)
-      if (!mapObj) {
+      if (!translations) {
         const res = await sendMessage(MESSAGE_TYPES.SYNC_PULL_TRANSCRIPT, {
           videoId,
           targetLang: state.settings.targetLang || 'vi',
           stage
         });
-        if (res?.ok && res.data?.translations && typeof res.data.translations === 'object') {
-          mapObj = res.data.translations;
-        }
+        translations = res?.data?.translations;
       }
 
-      if (!mapObj) return 0;
-
-      let loaded = 0;
-      for (const [srcText, translatedText] of Object.entries(mapObj)) {
-        if (srcText && translatedText) {
-          setCache(getCacheKey(srcText, stage), translatedText);
-          loaded++;
-        }
+      for (const [srcText, translatedText] of Object.entries(translations || {})) {
+        if (srcText && translatedText) setCache(getCacheKey(srcText, stage), translatedText);
       }
-      return loaded;
     } catch {
-      return 0;
+      // Nothing saved can be read: the lines are translated as for a new video
     }
   }
 
   function schedulePersistVideoCache() {
     const videoId = getCurrentVideoId();
     if (!videoId || !state.timelineCues.length) return;
-    clearTimeout(state.persistCacheTimer);
-    state.persistCacheTimer = setTimeout(() => {
-      persistCurrentVideoCache(videoId);
-    }, 1500);
+    // Never postponed by the next batch, or leaving a long video early would lose every line
+    if (state.persistCacheTimer) return;
+    state.persistCacheTimer = setTimeout(async () => {
+      state.persistCacheTimer = null;
+      if (state.timelineVideoId !== videoId) return;
+      // Lines the AI finished before it failed are kept too
+      if (state.sessionAiFallback) await persistCurrentVideoCache(videoId, 'ai');
+      await persistCurrentVideoCache(videoId, isFullAiMode() ? 'ai' : 'free');
+    }, PERSIST_INTERVAL_MS);
   }
 
-  async function persistCurrentVideoCache(videoId) {
-    const vKey = getVideoPersistKey(videoId);
+  async function persistCurrentVideoCache(videoId, stage) {
+    const vKey = getVideoPersistKey(videoId, stage);
     if (!vKey || !state.timelineCues.length) return;
 
-    const stage = isFullAiMode() ? 'ai' : 'free';
     const map = {};
     let count = 0;
     for (const cue of state.timelineCues) {
@@ -2275,10 +2286,10 @@
         map
       };
 
-      // LRU eviction: keep only the most recent MAX_PERSISTED_VIDEOS entries,
+      // LRU eviction: keep only the most recent MAX_PERSISTED_TRANSCRIPTS entries,
       // and retry with fewer entries if storage quota is tight on 2h+ videos.
       const entries = Object.entries(store).sort((a, b) => (b[1]?.updatedAt || 0) - (a[1]?.updatedAt || 0));
-      let limit = Math.min(entries.length, MAX_PERSISTED_VIDEOS);
+      let limit = Math.min(entries.length, MAX_PERSISTED_TRANSCRIPTS);
       while (limit >= 1) {
         const trimmed = {};
         for (const [k, v] of entries.slice(0, limit)) {
@@ -2304,11 +2315,10 @@
       }
 
       // Push synced transcript + translations to Cloud Sync server (no-op if signed out)
-      const isComplete = count >= state.timelineCues.length;
-      const syncBucket = isComplete ? 'full' : String(Math.floor(count / 45));
-      const syncSig = `${vKey}|${syncBucket}`;
-      if (count >= 10 && syncSig !== state.lastSyncedTranscriptSig) {
-        state.lastSyncedTranscriptSig = syncSig;
+      const isComplete = state.timelineCues.every((cue) => findCachedTranslation(cue.text));
+      const syncBucket = isComplete ? `full:${count}` : String(Math.floor(count / 45));
+      if (count >= 10 && syncBucket !== state.syncedTranscriptBuckets.get(vKey)) {
+        state.syncedTranscriptBuckets.set(vKey, syncBucket);
         const compactCues = state.timelineCues.map((c) => ({
           start: c.start,
           end: c.end,
@@ -2473,10 +2483,9 @@
     }
 
     const useAi = isFullAiMode();
-    const stage = useAi ? 'ai' : 'free';
     let translatedCount = 0;
     for (const cue of state.timelineCues) {
-      if (state.translationCache.has(getCacheKey(cue.text, stage))) {
+      if (findCachedTranslation(cue.text)) {
         translatedCount++;
       }
     }
@@ -2535,7 +2544,6 @@
     const total = state.timelineCues.length;
     if (!total) return -1;
     const totalWindows = Math.ceil(total / PREFETCH_WINDOW_SIZE);
-    const stage = isFullAiMode() ? 'ai' : 'free';
     const currentTime = state.videoEl ? state.videoEl.currentTime : 0;
     const curIdx = findTimelineCueIndex(currentTime);
     const startWin = Math.floor(Math.max(0, curIdx) / PREFETCH_WINDOW_SIZE);
@@ -2547,7 +2555,7 @@
       const s = w * PREFETCH_WINDOW_SIZE;
       const e = Math.min(total, s + PREFETCH_WINDOW_SIZE);
       for (let i = s; i < e; i++) {
-        if (!state.translationCache.has(getCacheKey(state.timelineCues[i].text, stage))) {
+        if (!findCachedTranslation(state.timelineCues[i].text)) {
           return w;
         }
       }
@@ -2601,7 +2609,7 @@
     const batch = [];
     for (let i = start; i < end; i++) {
       const cue = state.timelineCues[i];
-      if (!state.translationCache.has(getCacheKey(cue.text, stage))) {
+      if (!findCachedTranslation(cue.text)) {
         batch.push({ id: cue.id, text: cue.text });
       }
     }
@@ -2631,12 +2639,15 @@
       }
     }
 
+    const hasSavedFreeLines =
+      wantAi && batch.every(({ text }) => state.translationCache.has(getCacheKey(text, 'free')));
     const gen = state.prefetchGeneration;
     const response = await sendMessage(MESSAGE_TYPES.TRANSLATE_BATCH, {
       cues: batch,
       sourceLang: state.settings.sourceLang,
       targetLang: state.settings.targetLang,
-      videoTitle: getCurrentVideoTitle()
+      videoTitle: getCurrentVideoTitle(),
+      isFreeFallbackSkipped: hasSavedFreeLines
     });
 
     if (gen !== state.prefetchGeneration) return false;
@@ -2653,10 +2664,10 @@
     if (wantAi && response.data.fallbackFromAi && !state.sessionAiFallback) {
       state.sessionAiFallback = true;
       state.sessionAiFallbackReason = response.data.fallbackReason || 'AI unavailable';
-      state.loadedVideoCacheKey = '';
       showToast('⚡ Cloud AI unavailable — using Microsoft Translate (Free)');
       updateTranslationProgressUI();
     }
+    if (hasSavedFreeLines && response.data.fallbackFromAi) return true;
 
     for (const item of batch) {
       const translated = String(map[String(item.id)] || '').trim();
@@ -2741,11 +2752,10 @@
       syncWordHighlight(currentTime);
       // Check if background batch translation just finished for the currently displayed cue
       if (nextText && !state.currentTranslatedText) {
-        const stage = isFullAiMode() ? 'ai' : 'free';
-        const cached = state.translationCache.get(getCacheKey(nextText, stage));
+        const cached = findCachedTranslation(nextText);
         if (cached) {
-          state.currentTranslatedText = cached;
-          state.currentTranslationIsAi = stage === 'ai';
+          state.currentTranslatedText = cached.text;
+          state.currentTranslationIsAi = cached.isAi;
           scheduleRender();
         }
       }
@@ -2768,13 +2778,12 @@
     }
 
     const useAi = isFullAiMode();
-    const stage = useAi ? 'ai' : 'free';
-    const key = getCacheKey(nextText, stage);
+    const cached = findCachedTranslation(nextText);
 
-    if (state.translationCache.has(key)) {
+    if (cached) {
       // 0ms instant hit — no mid-reading replacement flicker!
-      state.currentTranslatedText = state.translationCache.get(key);
-      state.currentTranslationIsAi = useAi;
+      state.currentTranslatedText = cached.text;
+      state.currentTranslationIsAi = cached.isAi;
       scheduleRender();
       return true;
     }

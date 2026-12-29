@@ -343,7 +343,7 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint =
   };
   vm.createContext(context);
   const swSource = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
-  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, mergeVocabularyLists, migrateSettings, getSettings, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
+  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, translateBatch, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, mergeVocabularyLists, migrateSettings, getSettings, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
   context.__sw.sendFrom = (url, type, payload) =>
     new Promise((resolve) => context.__onMessage({ type, payload }, { url }, resolve));
   return context.__sw;
@@ -638,6 +638,22 @@ const mergedVocab = swGrammar.mergeVocabularyLists(
   [{ id: '2', word: 'Cloud', normalized: 'cloud', srsLevel: 1, updatedAt: Date.now() }]
 );
 assert.equal(mergedVocab.length, 2, 'First-login merge must keep both pre-release local words and cloud words');
+
+// 14b. Service worker: saved free lines are reused when the AI fails
+const failedAiUrls = [];
+const translateWithFailedAi = (isFreeFallbackSkipped) =>
+  loadServiceWorker({
+    settings: geminiSettings,
+    fetchImpl: async (url) => {
+      failedAiUrls.push(String(url));
+      return { ok: false, status: 503, json: async () => ({}), text: async () => '' };
+    }
+  }).translateBatch({ cues: [{ id: '1', text: 'Hello' }], targetLang: 'vi', isFreeFallbackSkipped });
+const reused = await translateWithFailedAi(true);
+assert.equal(reused.fallbackFromAi, true, 'the page still learns that the AI failed');
+assert.ok(failedAiUrls.every((url) => url.includes('generativelanguage')), 'no free engine is asked again');
+await translateWithFailedAi(false).catch(() => {});
+assert.ok(failedAiUrls.some((url) => url.includes('microsoft')), 'a new video still falls back to a free engine');
 
 // 15. Unit test buildWordClip (Listen plays only the target word)
 const assertNear = (actual, expected, label) =>

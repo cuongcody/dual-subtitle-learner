@@ -891,6 +891,11 @@ async function translateBatch(payload) {
     }
   }
 
+  // The page already has free translations of these lines from an earlier visit
+  if (aiFallbackReason && payload?.isFreeFallbackSkipped) {
+    return { translations: {}, isAi: false, provider, fallbackFromAi: true, fallbackReason: aiFallbackReason };
+  }
+
   // Primary free & AI-fallback engine: Microsoft Translate (Natural)
   if (provider === 'microsoft' || Boolean(aiFallbackReason)) {
     try {

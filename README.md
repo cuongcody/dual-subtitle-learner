@@ -8,7 +8,7 @@ A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave,
 
 ## Features
 
-- **Real-Time Dual Subtitles + 0ms Pre-Translation**: Pre-translates upcoming lines in the background (even while paused) with a circular `%` progress indicator and 20-video local cache.
+- **Real-Time Dual Subtitles + 0ms Pre-Translation**: Pre-translates upcoming lines in the background (even while paused) with a circular `%` progress indicator and a local cache of up to 50 transcripts, reused when the AI is unavailable.
 - **Free & AI Translation Engines**:
   - **Free**: Microsoft Translate (Natural — Default), Google Translate, and Chrome Built-in Offline Translator.
   - **AI**: Cloud AI (with an allowed account) or BYOK Gemini / Claude API keys with automatic Microsoft Translate fallback when offline/unavailable.
