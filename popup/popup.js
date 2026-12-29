@@ -591,7 +591,9 @@
     const item = state.reviewQueue[state.reviewIndex];
     if (!item) return;
 
-    const srsUpdate = computeNextSrs(item, rating);
+    // The word may have been reviewed on another device since this session started
+    const current = state.vocabulary.find((v) => v.id === item.id) || item;
+    const srsUpdate = computeNextSrs(current, rating);
     const now = Date.now();
     state.vocabulary = state.vocabulary.map((v) =>
       v.id === item.id ? { ...v, ...srsUpdate, updatedAt: now } : v
@@ -611,7 +613,9 @@
   async function toggleMastered(id) {
     const now = Date.now();
     state.vocabulary = state.vocabulary.map((item) =>
-      item.id === id ? { ...item, mastered: !item.mastered, updatedAt: now } : item
+      item.id === id
+        ? { ...item, mastered: !item.mastered, lastReviewedAt: new Date(now).toISOString(), updatedAt: now }
+        : item
     );
     await chrome.storage.local.set({ [STORAGE_KEYS.VOCABULARY]: state.vocabulary });
     triggerVocabSyncSilently();
@@ -730,6 +734,13 @@
     const data = await chrome.storage.local.get(STORAGE_KEYS.VOCABULARY);
     state.vocabulary = Array.isArray(data[STORAGE_KEYS.VOCABULARY]) ? data[STORAGE_KEYS.VOCABULARY] : [];
     renderVocabulary();
+  }
+
+  /** Words reviewed on another device would still look due without this. */
+  async function syncVocabularyOnOpen() {
+    if (!state.isSignedIn) return;
+    const res = await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.SYNC_VOCAB_NOW });
+    if (res?.ok) await reloadVocabularyFromStorage();
   }
 
   function triggerVocabSyncSilently() {
@@ -1092,6 +1103,7 @@
     refreshCacheButton().catch(() => {});
     refreshSyncAccountStatus().catch(() => {});
     refreshSiteAccess().catch(() => {});
+    syncVocabularyOnOpen().catch(() => {});
   }
 
   init();

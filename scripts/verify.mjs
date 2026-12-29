@@ -53,6 +53,7 @@ const jsFiles = [
   'shared/writing-utils.js',
   'shared/word-stress.js',
   'shared/word-card.js',
+  'shared/vocab-merge.js',
   'background/service-worker.js',
   'content/page-bridge.js',
   'content/content.js',
@@ -343,7 +344,7 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint =
   };
   vm.createContext(context);
   const swSource = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
-  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, translateBatch, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, mergeVocabularyLists, migrateSettings, getSettings, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
+  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, translateBatch, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, migrateSettings, getSettings, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
   context.__sw.sendFrom = (url, type, payload) =>
     new Promise((resolve) => context.__onMessage({ type, payload }, { url }, resolve));
   return context.__sw;
@@ -633,7 +634,8 @@ assert.deepEqual({ ...swGrammar.parseLegacyVideoCacheKey('UF8uR6Z6KLc|vps_claude
   providerStage: 'ai',
   targetLang: 'vi'
 });
-const mergedVocab = swGrammar.mergeVocabularyLists(
+const vocabMerge = require(path.join(root, 'shared/vocab-merge.js'));
+const mergedVocab = vocabMerge.mergeVocabularyLists(
   [{ id: '1', word: 'Legacy', normalized: 'legacy', srsLevel: 2, createdAt: '2026-12-01T00:00:00Z' }],
   [{ id: '2', word: 'Cloud', normalized: 'cloud', srsLevel: 1, updatedAt: Date.now() }]
 );
@@ -727,5 +729,68 @@ assert.deepEqual(
   [['noun', 'rec·ord', 0], ['verb', 're·cord', 1]]
 );
 assert.equal(wordStress.getStressPair('constructor'), null);
+
+// 20. Vocabulary merge between this browser and the account server
+const { isReviewWrite, mergeReviewFields, mergeVocabularyLists, parseTimestampMs } = vocabMerge;
+const reviewedAt = (level, reviewed, extra = {}) => ({
+  srsLevel: level,
+  mastered: level >= 4,
+  nextReviewAt: reviewed && reviewed + 1000,
+  lastReviewedAt: reviewed,
+  ...extra
+});
+assert.equal(parseTimestampMs('2023-11-14T22:13:20.000Z'), 1700000000000);
+for (const bad of ['soon', '', null, undefined, NaN, -5]) assert.equal(parseTimestampMs(bad), 0);
+assert.deepEqual(mergeReviewFields(reviewedAt(3, 100), reviewedAt(0, 200)), reviewedAt(0, 200));
+assert.deepEqual(mergeReviewFields(reviewedAt(0, 200), reviewedAt(3, 100)), reviewedAt(0, 200));
+assert.deepEqual(mergeReviewFields(reviewedAt(0, 200), reviewedAt(3, 200)), reviewedAt(0, 200), 'equal dates keep the server copy');
+assert.equal(mergeReviewFields(reviewedAt(3, 0), reviewedAt(1, 0)).srsLevel, 3);
+assert.equal(mergeReviewFields(reviewedAt(5, 100), reviewedAt(5, 200, { mastered: false })).mastered, false);
+assert.equal(isReviewWrite({ updatedAt: 5000, lastReviewedAt: new Date(4990).toISOString() }), true);
+assert.equal(isReviewWrite({ updatedAt: 5000, lastReviewedAt: 1000 }), false);
+
+const localWord = { id: 'local-1', normalized: 'settle', word: 'settle', translation: 'old', updatedAt: 5000, ...reviewedAt(4, 1000) };
+const mergeOne = (local, remote) => mergeVocabularyLists(local ? [local] : [], [remote])[0];
+const againElsewhere = mergeOne(localWord, { ...localWord, id: 'settle', updatedAt: 9000, ...reviewedAt(0, 8000) });
+assert.equal(againElsewhere.srsLevel, 0, 'Again on another device lowers the level here');
+assert.equal(againElsewhere.mastered, false);
+assert.equal(againElsewhere.id, 'local-1');
+const reviewedHere = mergeOne({ ...localWord, ...reviewedAt(2, 4000) }, { ...localWord, translation: 'new', updatedAt: 9000, ...reviewedAt(1, 1000) });
+assert.equal(reviewedHere.translation, 'new');
+assert.equal(reviewedHere.srsLevel, 2, 'a later review made here is kept');
+const olderText = mergeOne({ ...localWord, translation: 'edited here' }, { ...localWord, updatedAt: 3000, ...reviewedAt(0, 2900) });
+assert.equal(olderText.translation, 'edited here');
+assert.equal(olderText.srsLevel, 0, 'a later review is taken even with older text');
+const deletion = { normalized: 'settle', updatedAt: 4000, deletedAt: 4000 };
+assert.equal(mergeOne({ ...localWord, ...reviewedAt(2, 5000) }, deletion), undefined, 'a review does not undo a deletion');
+assert.equal(mergeOne(localWord, deletion).word, 'settle', 'a word saved again after the deletion stays');
+
+// 21. A change made while a sync is waiting for the server is not lost
+{
+  const store = {
+    dsl_settings: { serverUrl: 'https://example.test' },
+    dsl_sync_auth: { token: 't', lastVocabSyncAt: 1 },
+    dsl_vocabulary: [{ ...localWord, ...reviewedAt(1, 1000) }]
+  };
+  const storage = {
+    get: async (keys) => structuredClone(Object.fromEntries([keys].flat().filter((k) => k in store).map((k) => [k, store[k]]))),
+    set: async (values) => void Object.assign(store, structuredClone(values)),
+    remove: async (key) => void delete store[key]
+  };
+  const anything = new Proxy(function () {}, { get: (_, key) => (key === 'then' ? undefined : anything), apply: () => anything });
+  const sandbox = {
+    chrome: new Proxy({}, { get: (_, key) => (key === 'storage' ? { local: storage, onChanged: anything } : anything) }),
+    DSL_VOCAB_MERGE: vocabMerge,
+    fetch: async () => {
+      store.dsl_vocabulary = [{ ...store.dsl_vocabulary[0], updatedAt: 7000, ...reviewedAt(2, 7000) }];
+      return { ok: true, status: 200, json: async () => ({ ok: true, serverTime: 6000, changes: [] }) };
+    },
+    console, URL, setTimeout, clearTimeout, TextEncoder, AbortController, AbortSignal, structuredClone
+  };
+  sandbox.globalThis = sandbox;
+  const worker = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
+  await vm.runInNewContext(`${worker}\nsyncVocabularyWithServer();`, sandbox);
+  assert.equal(store.dsl_vocabulary[0].srsLevel, 2, 'a rating made during a sync is kept');
+}
 
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');

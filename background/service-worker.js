@@ -2010,41 +2010,6 @@ async function authStatus() {
   }
 }
 
-function mergeVocabularyLists(localList, serverChanges) {
-  const byNorm = new Map();
-  for (const item of localList || []) {
-    const norm = item.normalized || String(item.word || '').toLowerCase();
-    if (norm) byNorm.set(norm, item);
-  }
-  for (const remote of serverChanges || []) {
-    const norm = remote.normalized || String(remote.word || '').toLowerCase();
-    if (!norm) continue;
-    const local = byNorm.get(norm);
-    const localUpdated = Number(local?.updatedAt) || 0;
-    const remoteUpdated = Number(remote.updatedAt) || 0;
-    if (remote.deletedAt) {
-      if (!local || remoteUpdated >= localUpdated) {
-        byNorm.delete(norm);
-      }
-      continue;
-    }
-    if (!local || remoteUpdated >= localUpdated) {
-      const mergedSrs = Math.max(Number(local?.srsLevel) || 0, Number(remote.srsLevel) || 0);
-      byNorm.set(norm, {
-        ...local,
-        ...remote,
-        id: local?.id || remote.id || norm,
-        normalized: norm,
-        srsLevel: mergedSrs,
-        mastered: Boolean(remote.mastered) || mergedSrs >= 4
-      });
-    }
-  }
-  return Array.from(byNorm.values()).sort(
-    (a, b) => (Number(b.updatedAt) || Date.parse(b.createdAt) || 0) - (Number(a.updatedAt) || Date.parse(a.createdAt) || 0)
-  );
-}
-
 async function syncVocabularyWithServer() {
   const auth = await getSyncAuth();
   if (!auth) return { skipped: true };
@@ -2056,6 +2021,7 @@ async function syncVocabularyWithServer() {
   const localVocab = Array.isArray(data[STORAGE_KEYS.VOCABULARY]) ? data[STORAGE_KEYS.VOCABULARY] : [];
   const tombstones = Array.isArray(data[STORAGE_KEYS.SYNC_TOMBSTONES]) ? data[STORAGE_KEYS.SYNC_TOMBSTONES] : [];
   const since = Number(auth.lastVocabSyncAt) || 0;
+  const startedAt = Date.now();
 
   const outgoing = [
     ...localVocab.filter((item) => !since || (Number(item.updatedAt) || Date.now()) >= since),
@@ -2068,17 +2034,28 @@ async function syncVocabularyWithServer() {
     body: { since, changes: outgoing }
   });
 
-  const merged = mergeVocabularyLists(localVocab, res.changes || []);
+  // Read again: a word may have been saved, rated or removed while waiting for the server
+  const latest = await chrome.storage.local.get([STORAGE_KEYS.VOCABULARY, STORAGE_KEYS.SYNC_TOMBSTONES]);
+  const latestVocab = Array.isArray(latest[STORAGE_KEYS.VOCABULARY]) ? latest[STORAGE_KEYS.VOCABULARY] : [];
+  const latestTombstones = Array.isArray(latest[STORAGE_KEYS.SYNC_TOMBSTONES]) ? latest[STORAGE_KEYS.SYNC_TOMBSTONES] : [];
+  const sentDeletions = new Set(tombstones.map((entry) => `${entry.normalized}|${entry.deletedAt}`));
+  const unsentTombstones = latestTombstones.filter(
+    (entry) => !sentDeletions.has(`${entry.normalized}|${entry.deletedAt}`)
+  );
+  const removedMeanwhile = new Set(unsentTombstones.map((entry) => entry.normalized));
+  const incoming = (res.changes || []).filter((item) => !removedMeanwhile.has(item.normalized));
+  const merged = globalThis.DSL_VOCAB_MERGE.mergeVocabularyLists(latestVocab, incoming);
   const nextAuth = {
     ...auth,
-    lastVocabSyncAt: res.serverTime || Date.now(),
+    // Not later than the start, so a change made during this sync is sent by the next one
+    lastVocabSyncAt: Math.min(res.serverTime || startedAt, startedAt),
     lastSyncAt: Date.now(),
     stats: res.stats || auth.stats
   };
 
   await chrome.storage.local.set({
     [STORAGE_KEYS.VOCABULARY]: merged,
-    [STORAGE_KEYS.SYNC_TOMBSTONES]: [],
+    [STORAGE_KEYS.SYNC_TOMBSTONES]: unsentTombstones,
     [STORAGE_KEYS.SYNC_AUTH]: nextAuth
   });
 
