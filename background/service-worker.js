@@ -1392,12 +1392,13 @@ async function fetchEnglishDictionary(word) {
     const entry = Array.isArray(entries) ? entries[0] : null;
     if (!entry) return null;
 
-    let phonetic = entry.phonetic || '';
+    const phoneticTexts = [entry.phonetic, ...(entry.phonetics || []).map((item) => item.text)].filter(Boolean);
+    // Some variants leave out the stress mark, which the lookup card needs
+    const phonetic = phoneticTexts.find((text) => text.includes('ˈ')) || phoneticTexts[0] || '';
     let audioUrl = '';
 
     if (Array.isArray(entry.phonetics)) {
       for (const item of entry.phonetics) {
-        if (!phonetic && item.text) phonetic = item.text;
         if (!audioUrl && item.audio) {
           audioUrl = item.audio.startsWith('//') ? `https:${item.audio}` : item.audio;
         }
@@ -1622,6 +1623,11 @@ async function lookupWord({
       : Promise.resolve({ translatedText: contextTranslation })
   ]);
 
+  // The dictionary misses some words and refuses quick repeated lookups
+  const isEnglishWord = translateResult.detectedLang === 'en' && /^[a-z][a-z'-]*$/i.test(cleanWord);
+  const isIpaMissing = shouldQueryEnglishDict && isEnglishWord && !englishDict?.phonetic;
+  const phonetic = isIpaMissing ? await fetchDatamuseIpa(cleanWord.toLowerCase()) : englishDict?.phonetic || '';
+
   return {
     word: cleanWord,
     translation: aiContext?.contextualMeaning || translateResult.primaryTranslation,
@@ -1629,7 +1635,7 @@ async function lookupWord({
     aiContext: aiContext || null,
     detectedLang: translateResult.detectedLang,
     dictEntries: translateResult.dictEntries,
-    phonetic: englishDict?.phonetic || '',
+    phonetic,
     audioUrl: englishDict?.audioUrl || '',
     definitions: englishDict?.definitions || [],
     contextSentence,
@@ -2144,6 +2150,7 @@ async function updatePageToolsRegistration() {
         'shared/constants.js',
         'shared/text-utils.js',
         'shared/writing-utils.js',
+        'shared/word-stress.js',
         'shared/word-card.js',
         'content/page-layer.js',
         'content/writing-checker.js',

@@ -51,6 +51,7 @@ const jsFiles = [
   'shared/text-utils.js',
   'shared/practice-utils.js',
   'shared/writing-utils.js',
+  'shared/word-stress.js',
   'shared/word-card.js',
   'background/service-worker.js',
   'content/page-bridge.js',
@@ -674,5 +675,41 @@ assert.equal(practiceUtils.buildLineClip(null), null);
 
 assert.equal(practiceUtils.buildWordClip(null, clipCue), null);
 assert.equal(practiceUtils.buildWordClip({ start: 2, end: 2.3 }, null), null);
+
+// 16. Unit test shared/word-stress.js
+const wordStress = require(path.join(root, 'shared/word-stress.js'));
+const showStress = (word, ipa) => {
+  const stress = wordStress.analyzeWordStress(word, ipa);
+  return stress?.syllables?.map((part, i) => (i === stress.stressedIndex ? part.toUpperCase() : part)).join('·') ?? null;
+};
+const stressCases = [
+  ['photograph', '/ˈfəʊ.tə.ˌɡɹɑːf/', 'PHO·to·graph'],
+  ['photography', '/fəˈtɒɡɹəfi/', 'pho·TOG·ra·phy'],
+  ['Photography', '/fʌtˈɑgrʌfi/', 'pho·TOG·ra·phy'],
+  ['understand', '/ʌndɝstˈænd/', 'un·der·STAND'],
+  ['beautiful', '/ˈbjuːtɪfəl/', 'BEAU·ti·ful'],
+  ['running', '/ˈɹʌnɪŋ/', 'RUN·ning'],
+  ['little', '/ˈlɪ.ɾɫ̩/', 'LIT·tle'],
+  ['exactly', '/ɪɡˈzæk(t)li/', 'ex·ACT·ly'],
+  ['nation', '/ˈneɪ.ʃən/', 'NA·tion'],
+  ['obvious', '/ˈɒ.vɪəs/', 'OB·vi·ous'],
+  ['sentence', '[ˈsɛntn̩t͡s]', 'SEN·tence'],
+  ['cat', '/kæt/', null],
+  ['fire', '/ˈfaɪə/', null],
+  ['photography', '', null],
+  ['photography', '/fətɒɡɹəfi/', null],
+  ['ice cream', '/ˈaɪs kriːm/', null]
+];
+for (const [word, ipa, expected] of stressCases) {
+  assert.equal(showStress(word, ipa), expected, `stress of ${word} ${ipa}`);
+}
+const unsplit = wordStress.analyzeWordStress('xqz', '/fəˈtɒɡɹəfi/');
+assert.equal(unsplit.syllables, null, 'a spelling that does not match the sounds is never split');
+assert.equal('/fəˈtɒɡɹəfi/'.slice(...unsplit.ipaRange), 'ˈtɒɡ');
+assert.deepEqual(
+  wordStress.getStressPair('Record').map(({ label, syllables, stressedIndex }) => [label, syllables.join('·'), stressedIndex]),
+  [['noun', 'rec·ord', 0], ['verb', 're·cord', 1]]
+);
+assert.equal(wordStress.getStressPair('constructor'), null);
 
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');

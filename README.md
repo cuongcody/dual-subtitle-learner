@@ -16,6 +16,7 @@ A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave,
 - **Click / Shift+Click Word & Phrase Lookup**: Auto-pauses video, looks up meaning in sentence context, and auto-saves to your Vocabulary Book with Cloze Review + SRS + Anki `.tsv` / CSV export.
 - **Full Visual Customization**: Custom source/target/highlight/background colors, opacity (0–100%), draggable overlay, and keyboard shortcuts (`A/S/D/V`).
 - **Loop & Slow Down**: Loop any subtitle line (`R` or 🔁) and slow playback to 0.75× / 0.5× to catch fast speech.
+- **Word Stress**: The lookup card splits English words into syllables and highlights the stressed one (pho · **TOG** · ra · phy), with both versions for noun/verb pairs like *record*.
 - **Speaking Score**: Click any word to highlight and practise saying it (double-click to look up meaning), or press 🎤 to speak the whole line and get a word-by-word % score (Chrome, Edge, Safari).
 - **AI Grammar Breakdown**: One click in the word popup explains the sentence's structure, tense and idioms in your language (needs Claude or Gemini).
 - **Write Tab — Sentence Fixer**: Paste a sentence in the popup to fix its grammar and spelling, see why, get a translation, and click any word to save it. Choose who checks: **Free** (LanguageTool plus an offline checker, English only), or **Claude** / **Gemini** with your own key for any language plus formal, casual, clearer and IELTS band versions. The AI you choose under Settings → AI & translation is used for subtitles, lookups, grammar and writing.

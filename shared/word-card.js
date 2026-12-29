@@ -22,6 +22,9 @@
     .meaning { margin-top: 6px; font-size: 15px; font-weight: 600; color: #fde047; }
     .entry, .status { margin-top: 6px; }
     .status { color: #cbd5e1; }
+    .stress { margin-top: 4px; font-size: 14.5px; }
+    .stress-on { color: #fde047; font-weight: 700; }
+    .stress-label, .stress-note { color: #94a3b8; font-size: 12px; }
     .part-of-speech {
       margin-right: 6px;
       padding: 1px 6px;
@@ -127,6 +130,10 @@
       createButton('icon-btn', '×', 'Close', onClose)
     );
     card.append(header);
+
+    // Missing when the page loaded before an update added the file
+    const stressEl = info && globalThis.DSL_WORD_STRESS?.createStressElement(word, info.phonetic);
+    if (stressEl) card.append(stressEl);
 
     if (status) card.append(createTextElement('div', 'status', status));
     if (info) {

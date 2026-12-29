@@ -11,6 +11,7 @@
   } = globalThis.DSL_TEXT_UTILS;
   const { getNextPlaybackRate, getLoopAction, buildWordClip, buildLineClip, scorePronunciation } =
     globalThis.DSL_PRACTICE_UTILS;
+  const { createStressElement } = globalThis.DSL_WORD_STRESS;
 
   const CLIP_EDGE_LATENCY_SEC = 0.02;
   const CLIP_SEEK_FALLBACK_MS = 300;
@@ -850,6 +851,22 @@
       font-size: 13px;
       color: #a5b4fc;
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    }
+
+    .dsl-popover .stress {
+      margin: 4px 0 8px;
+      font-size: 15px;
+    }
+
+    .dsl-popover .stress-on {
+      color: #fde047;
+      font-weight: 700;
+    }
+
+    .dsl-popover .stress-label,
+    .dsl-popover .stress-note {
+      color: #94a3b8;
+      font-size: 12px;
     }
 
     .dsl-pop-actions-top {
@@ -3275,6 +3292,9 @@
     topActions.append(closeBtn);
     header.append(titleGroup, topActions);
     state.popoverEl.appendChild(header);
+
+    const stressEl = createStressElement(info.word, info.phonetic);
+    if (stressEl) state.popoverEl.appendChild(stressEl);
 
     const meaningEl = document.createElement('div');
     meaningEl.className = 'dsl-pop-meaning';
