@@ -3,7 +3,7 @@
   const { tokenizeSubtitle } = globalThis.DSL_TEXT_UTILS;
   const { scorePronunciation } = globalThis.DSL_PRACTICE_UTILS;
   const { applyReplacement, applyCertainFixes, pickCertainIssues, getSentenceAt } = globalThis.DSL_WRITING_UTILS;
-  const { createWordCard, buildVocabularyEntry } = globalThis.DSL_WORD_CARD;
+  const { createWordLookup, requestBackground } = globalThis.DSL_WORD_LOOKUP;
 
   const MAX_WRITING_LENGTH = 1000;
   const DRAFT_SAVE_DELAY_MS = 200;
@@ -35,15 +35,9 @@
   let result = null;
   let pickedEngine = ''; // only for this popup; Settings holds the one AI used everywhere
   let requestId = 0;
-  let lookupId = 0;
+  let wordLookup = null;
   let draftTimer = 0;
   const partSlots = new Map(); // part of the shown result → its element
-
-  async function requestBackground(type, payload) {
-    const res = await chrome.runtime.sendMessage({ type, payload });
-    if (!res?.ok) throw new Error(res?.error || 'Something went wrong. Try again.');
-    return res.data;
-  }
 
   function createElement(tagName, className, text = '') {
     const el = document.createElement(tagName);
@@ -262,7 +256,7 @@
   async function runFix(createResult) {
     const id = ++requestId;
     const isCurrent = () => id === requestId;
-    closeWordCard();
+    wordLookup.closeCard();
     els.btnFix.disabled = true;
     // A second fix picked now would be applied to the old text and undo the first one
     setSuggestionsDisabled(true);
@@ -319,57 +313,13 @@
     );
   }
 
-  // --- Word lookup ---
-
-  function closeWordCard() {
-    lookupId++;
-    els.cardSlot.replaceChildren();
-  }
-
-  async function saveLookedUpWord(info, context) {
-    try {
-      const entry = buildVocabularyEntry(info, { ...context, targetLang: host.getSettings().targetLang });
-      await requestBackground(MESSAGE_TYPES.SAVE_WORD, entry);
-      await host.refreshVocabulary();
-      return true;
-    } catch {
-      return false;
-    }
-  }
-
-  function isWordSaved(word) {
-    const { targetLang } = host.getSettings();
-    const normalized = word.toLowerCase();
-    return host.getVocabulary().some((item) => item.normalized === normalized && item.targetLang === targetLang);
-  }
-
-  async function openWordCard(word, wordBtn, { text, position, translation }) {
-    closeWordCard();
-    const id = lookupId;
+  function openWordCard(word, wordBtn, { text, position, translation }) {
     const contextSentence = getSentenceAt(text, position);
-    const closeCard = () => {
-      closeWordCard();
-      wordBtn.focus();
-    };
-    const showCard = (options) => {
-      const onSpeak = () => host.speakWord(word, options.info?.audioUrl);
-      els.cardSlot.replaceChildren(createWordCard({ word, onSpeak, onClose: closeCard, ...options }));
-    };
-
-    showCard({ status: 'Looking up…' });
-    try {
-      const info = await requestBackground(MESSAGE_TYPES.LOOKUP_WORD, {
-        word,
-        targetLang: host.getSettings().targetLang,
-        contextSentence,
-        contextTranslation: contextSentence === text.trim() ? translation : ''
-      });
-      if (id !== lookupId) return;
-      const context = { contextSentence, contextTranslation: info.contextTranslation };
-      showCard({ info, isSaved: isWordSaved(word), onSave: () => saveLookedUpWord(info, context) });
-    } catch (err) {
-      if (id === lookupId) showCard({ status: err.message });
-    }
+    wordLookup.openCard(word, {
+      onClosed: () => wordBtn.focus(),
+      contextSentence,
+      contextTranslation: contextSentence === text.trim() ? translation : ''
+    });
   }
 
   // --- Rendering ---
@@ -552,6 +502,7 @@
 
   function initWriteTab(hostApi) {
     host = hostApi;
+    wordLookup = createWordLookup(els.cardSlot, host);
     els.input.addEventListener('input', () => {
       syncInputState();
       scheduleDraftSave();

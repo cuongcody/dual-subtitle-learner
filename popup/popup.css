@@ -821,6 +821,18 @@ body {
   color: var(--brand);
 }
 
+.look-up-word {
+  width: 100%;
+  min-height: 36px;
+  margin-bottom: 10px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.new-word-slot:not(:empty) {
+  margin-bottom: 10px;
+}
+
 .filter-pills {
   display: flex;
   gap: 6px;

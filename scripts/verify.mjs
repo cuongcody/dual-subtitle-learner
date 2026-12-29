@@ -61,6 +61,7 @@ const jsFiles = [
   'content/page-layer.js',
   'content/writing-checker.js',
   'content/page-tools.js',
+  'popup/word-lookup.js',
   'popup/write-tab.js',
   'popup/popup.js'
 ];
@@ -88,7 +89,7 @@ const popupHtml = fs.readFileSync(path.join(root, 'popup/popup.html'), 'utf8');
 assert.doesNotMatch(popupHtml, /<script(?![^>]*\bsrc=)[^>]*>/i, 'Inline <script> not allowed in MV3');
 assert.doesNotMatch(popupHtml, /\son[a-z]+\s*=/i, 'Inline event handlers not allowed in MV3');
 
-const popupJs = ['popup/popup.js', 'popup/write-tab.js']
+const popupJs = ['popup/popup.js', 'popup/word-lookup.js', 'popup/write-tab.js']
   .map((rel) => fs.readFileSync(path.join(root, rel), 'utf8'))
   .join('\n');
 const popupIds = [...popupHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);

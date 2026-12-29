@@ -70,12 +70,15 @@
         <input
           type="search"
           id="vocab-search"
-          placeholder="Search your words…"
-          aria-label="Search vocabulary"
+          placeholder="Search or add a word…"
+          aria-label="Search or add a word"
         />
         <button type="button" id="btn-export-csv" class="btn-secondary" title="Export CSV">CSV</button>
         <button type="button" id="btn-export-anki" class="btn-secondary" title="Export Anki TSV flashcards">Anki</button>
       </div>
+
+      <button type="button" id="btn-look-up-word" class="btn-secondary look-up-word" hidden></button>
+      <div id="new-word-slot" class="new-word-slot"></div>
 
       <div class="filter-pills" role="group" aria-label="Filter vocabulary">
         <button type="button" class="pill is-active" data-filter="all">All</button>
@@ -85,9 +88,9 @@
 
       <div id="vocab-list" class="vocab-list"></div>
       <div id="vocab-empty" class="empty-state" hidden>
-        <p class="empty-title">No saved words yet</p>
-        <p class="empty-desc">
-          Click any word (or highlight a phrase) in YouTube subtitles — it will auto-save here!
+        <p id="vocab-empty-title" class="empty-title">No saved words yet</p>
+        <p id="vocab-empty-desc" class="empty-desc">
+          Type a word in the box above to add it, or click any word in YouTube subtitles.
         </p>
       </div>
     </section>
@@ -397,6 +400,7 @@
   <script src="../shared/word-stress.js"></script>
   <script src="../shared/word-card.js"></script>
   <script src="../shared/review-queue.js"></script>
+  <script src="word-lookup.js"></script>
   <script src="write-tab.js"></script>
   <script src="popup.js"></script>
 </body>

@@ -21,6 +21,7 @@
     computeNextSrs
   } = globalThis.DSL_TEXT_UTILS;
   const { isWordDue, dropReviewedCards } = globalThis.DSL_REVIEW_QUEUE;
+  const { createWordLookup, isWordSaved } = globalThis.DSL_WORD_LOOKUP;
 
   const els = {
     toggleEnabled: document.getElementById('toggle-enabled'),
@@ -112,6 +113,10 @@
     filterPills: Array.from(document.querySelectorAll('.pill')),
     vocabList: document.getElementById('vocab-list'),
     vocabEmpty: document.getElementById('vocab-empty'),
+    vocabEmptyTitle: document.getElementById('vocab-empty-title'),
+    vocabEmptyDesc: document.getElementById('vocab-empty-desc'),
+    btnLookUpWord: document.getElementById('btn-look-up-word'),
+    newWordSlot: document.getElementById('new-word-slot'),
     reviewCardWrap: document.getElementById('review-card-wrap'),
     reviewProgress: document.getElementById('review-progress'),
     btnReviewSpeak: document.getElementById('btn-review-speak'),
@@ -134,6 +139,8 @@
 
   const DEFAULT_TAB = 'words';
   const TAB_KEY_STEPS = { ArrowLeft: -1, ArrowRight: 1 };
+
+  const MAX_NEW_WORD_LENGTH = 60;
 
   const state = {
     settings: { ...DEFAULT_SETTINGS },
@@ -426,13 +433,47 @@
     });
   }
 
+  /** The searched text, when it is a word or phrase that can still be added. */
+  function getNewWord() {
+    const word = state.searchQuery.trim().replace(/\s+/g, ' ');
+    const isWord = /\p{L}/u.test(word) && word.length <= MAX_NEW_WORD_LENGTH;
+    return isWord && !isWordSaved(state.vocabulary, word, state.settings.targetLang) ? word : '';
+  }
+
+  function renderLookUpButton() {
+    const word = getNewWord();
+    // The open card already belongs to this word: typing anything else closes it
+    els.btnLookUpWord.hidden = !word || els.newWordSlot.childElementCount > 0;
+    els.btnLookUpWord.textContent = `+ Look up "${word}"`;
+  }
+
+  function lookUpNewWord() {
+    const word = getNewWord();
+    if (!word) return;
+    newWordLookup.openCard(word, {
+      onClosed: () => {
+        renderLookUpButton();
+        els.vocabSearch.focus();
+      }
+    });
+    renderLookUpButton();
+  }
+
+  function renderEmptyVocabulary() {
+    const hasWords = state.vocabulary.length > 0;
+    els.vocabEmptyTitle.textContent = hasWords ? 'No matching words' : 'No saved words yet';
+    els.vocabEmptyDesc.hidden = hasWords;
+    els.vocabEmpty.hidden = false;
+  }
+
   function renderVocabulary() {
     updateStats();
+    renderLookUpButton();
     const items = getFilteredVocabulary();
     els.vocabList.replaceChildren();
 
     if (items.length === 0) {
-      els.vocabEmpty.hidden = false;
+      renderEmptyVocabulary();
       return;
     }
     els.vocabEmpty.hidden = true;
@@ -655,6 +696,7 @@
   }
 
   async function deleteWord(id) {
+    newWordLookup.closeCard();
     const res = await chrome.runtime.sendMessage({
       type: MESSAGE_TYPES.REMOVE_WORD,
       payload: { id }
@@ -848,9 +890,11 @@
     els.toggleEnabled.addEventListener('change', () =>
       saveSettings({ enabled: els.toggleEnabled.checked })
     );
-    els.targetLang.addEventListener('change', () =>
-      saveSettings({ targetLang: els.targetLang.value })
-    );
+    els.targetLang.addEventListener('change', () => {
+      saveSettings({ targetLang: els.targetLang.value });
+      newWordLookup.closeCard();
+      renderLookUpButton();
+    });
     els.sourceLang.addEventListener('change', () =>
       saveSettings({ sourceLang: els.sourceLang.value })
     );
@@ -1060,8 +1104,14 @@
 
     els.vocabSearch.addEventListener('input', () => {
       state.searchQuery = els.vocabSearch.value;
+      newWordLookup.closeCard();
       renderVocabulary();
     });
+    els.vocabSearch.addEventListener('keydown', (event) => {
+      // While typing Vietnamese or Japanese, Enter may only confirm the letters
+      if (event.key === 'Enter' && !event.isComposing) lookUpNewWord();
+    });
+    els.btnLookUpWord.addEventListener('click', lookUpNewWord);
 
     for (const pill of els.filterPills) {
       pill.addEventListener('click', () => {
@@ -1090,6 +1140,16 @@
     els.btnPracticeAll.addEventListener('click', () => startReviewSession(true));
   }
 
+  const tabHost = {
+    getSettings: () => state.settings,
+    isSignedIn: () => state.isSignedIn,
+    saveSettings,
+    getVocabulary: () => state.vocabulary,
+    speakWord,
+    refreshVocabulary: reloadVocabularyFromStorage
+  };
+  const newWordLookup = createWordLookup(els.newWordSlot, tabHost);
+
   async function init() {
     populateSelect(els.targetLang, TARGET_LANGUAGES);
     populateSelect(els.sourceLang, SOURCE_LANGUAGES);
@@ -1101,14 +1161,7 @@
 
     // Bind UI events immediately before any async storage calls so Popup is always responsive
     bindEvents();
-    globalThis.DSL_WRITE_TAB.initWriteTab({
-      getSettings: () => state.settings,
-      isSignedIn: () => state.isSignedIn,
-      saveSettings,
-      getVocabulary: () => state.vocabulary,
-      speakWord,
-      refreshVocabulary: reloadVocabularyFromStorage
-    });
+    globalThis.DSL_WRITE_TAB.initWriteTab(tabHost);
 
     try {
       const data = await chrome.storage.local.get([

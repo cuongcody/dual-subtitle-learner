@@ -14,6 +14,7 @@ A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave,
   - **AI**: Cloud AI (with an allowed account) or BYOK Gemini / Claude API keys with automatic Microsoft Translate fallback when offline/unavailable.
 - **Standard IPA Phonetics & Karaoke Highlight**: Per-word IPA pronunciation (Datamuse CMU 134k+ dictionary) and real-time word-by-word highlight synced to speech.
 - **Click / Shift+Click Word & Phrase Lookup**: Auto-pauses video, looks up meaning in sentence context, and auto-saves to your Vocabulary Book with Cloze Review + SRS + Anki `.tsv` / CSV export.
+- **Add Words Yourself**: Type a word or short phrase in the popup's Words tab, look up its meaning, then save it.
 - **Full Visual Customization**: Custom source/target/highlight/background colors, opacity (0–100%), draggable overlay, and keyboard shortcuts (`A/S/D/V`).
 - **Loop & Slow Down**: Loop any subtitle line (`R` or 🔁) and slow playback to 0.75× / 0.5× to catch fast speech.
 - **Word Stress**: The lookup card splits English words into syllables and highlights the stressed one (pho · **TOG** · ra · phy), with both versions for noun/verb pairs like *record*.
