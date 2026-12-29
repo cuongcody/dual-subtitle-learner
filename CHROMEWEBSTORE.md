@@ -124,6 +124,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 2.5.0 | 2026-12-29 | Word lookup shows which syllable to stress, with both versions for noun/verb pairs. Translated subtitles are kept when Cloud AI is unavailable, so reloading a video no longer translates it again. | Draft |
 | 2.4.0 | 2026-12-24 | Faster AI: the Write tab shows the correction first and fills in the rest, the dictionary shows before the AI meaning, repeated lookups are instant, and grammar explanations are no longer cut off. | Draft |
 | 2.3.0 | 2026-12-24 | One AI choice for subtitles, word lookup, grammar and writing, set up in one place. Cloud AI now covers grammar and the Write tab, and uses the account sign-in instead of a password. | Draft |
 | 2.2.0 | 2026-12-24 | No server is built in any more: sync and Cloud AI use the server address the user enters in Settings. One less site permission. Privacy policy updated. | Draft |
