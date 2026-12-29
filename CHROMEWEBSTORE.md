@@ -124,6 +124,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 2.6.0 | 2026-12-29 | Add words yourself: type a word or short phrase in the Words tab, look up its meaning, then save it. | Draft |
 | 2.5.1 | 2026-12-29 | Flashcard reviews stay correct across devices: pressing Again is no longer undone by syncing, due dates are kept, and opening the popup shows reviews made elsewhere. | Draft |
 | 2.5.0 | 2026-12-29 | Word lookup shows which syllable to stress, with both versions for noun/verb pairs. Translated subtitles are kept when Cloud AI is unavailable, so reloading a video no longer translates it again. | Draft |
 | 2.4.0 | 2026-12-24 | Faster AI: the Write tab shows the correction first and fills in the rest, the dictionary shows before the AI meaning, repeated lookups are instant, and grammar explanations are no longer cut off. | Draft |
