@@ -55,6 +55,7 @@ const jsFiles = [
   'shared/word-card.js',
   'shared/vocab-merge.js',
   'shared/review-queue.js',
+  'background/event-log.js',
   'background/service-worker.js',
   'content/page-bridge.js',
   'content/content.js',
@@ -112,6 +113,31 @@ assert.equal(textUtils.normalizeSubtitleText(''), '');
 const tokens = textUtils.tokenizeSubtitle("Don't give up, it's well-known!");
 const words = tokens.filter((t) => t.type === 'word').map((t) => t.normalized);
 assert.deepEqual(words, ["don't", 'give', 'up', "it's", 'well-known']);
+
+// Why an AI did not translate, in words a person can act on
+const { describeAiFailure } = textUtils;
+assert.equal(describeAiFailure('vps_gemini', 'Gemini HTTP 503: { "error": { "code": 503'), 'Gemini is overloaded');
+assert.equal(describeAiFailure('gemini', 'Gemini HTTP 429'), 'Gemini has reached its request limit');
+assert.equal(describeAiFailure('claude', 'Claude HTTP 400: {"error":{"message":"You have reached your specified API usage limits"}}'), 'Claude has reached its spending limit');
+assert.equal(describeAiFailure('claude', 'Claude HTTP 401: x'), 'Claude does not accept the API key');
+assert.equal(describeAiFailure('vps_gemini', 'Gemini did not answer in time'), 'Gemini did not answer in time');
+assert.equal(describeAiFailure('vps_gemini', 'Failed to fetch'), 'The AI server could not be reached');
+assert.equal(describeAiFailure('vps_gemini', 'Daily Cloud AI limit reached. It resets at midnight UTC.'), 'Daily Cloud AI limit reached. It resets at midnight UTC');
+assert.equal(describeAiFailure('vps_claude', ''), 'Claude did not answer');
+
+// Saved groups of words are found in a line, longest first
+{
+  const find = (line, saved) => {
+    const lineWords = textUtils.tokenizeSubtitle(line).filter((t) => t.type === 'word').map((t) => t.normalized);
+    return textUtils.findSavedGroups(lineWords, new Set(saved));
+  };
+  assert.deepEqual(find('They pulled it off.', ['pulled it off']), [{ first: 1, last: 3 }]);
+  assert.deepEqual(find('Never give up, never.', ['give', 'give up', 'never']), [{ first: 1, last: 2 }, { first: 0, last: 0 }, { first: 3, last: 3 }]);
+  assert.deepEqual(find('A small kink, in the plan', ['kink in']), [{ first: 2, last: 3 }]);
+  assert.deepEqual(find('Don’t give up', ["don't give up"]), [{ first: 0, last: 2 }]);
+  assert.deepEqual(find('give it up', ['give up']), []);
+  assert.deepEqual(find('', ['give up']), []);
+}
 
 assert.equal(textUtils.formatTimestamp(0), '0:00');
 assert.equal(textUtils.formatTimestamp(135), '2:15');
@@ -187,6 +213,59 @@ assert.equal(parsedXml[0].text, "It's & working");
   for (const key of ['sourceColor', 'targetColor', 'highlightColor', 'bgColor']) {
     assert.ok(worker.includes(`${key}: '${DEFAULT_SETTINGS[key]}'`), `the service worker has another ${key}`);
   }
+}
+
+// 7a2. Event log: waits in storage, is sent once signed in, and survives a server that does not answer
+{
+  const { createEventLog, describeDevice } = require(path.join(root, 'background/event-log.js'));
+  const chromeOnMac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+  assert.equal(describeDevice(chromeOnMac), 'Mac, Chrome 140');
+  assert.equal(describeDevice(`${chromeOnMac} Edg/140.0`), 'Mac, Edge 140');
+  assert.equal(describeDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605 Version/26.1 Mobile/15E148 Safari/604.1'), 'iPhone 26.1, Safari 26.1');
+  assert.equal(describeDevice('Mozilla/5.0 (Android 15; Mobile; rv:143.0) Gecko/143.0 Firefox/143.0'), 'Android 15, Firefox 143');
+  assert.equal(describeDevice(''), 'Unknown device');
+
+  const stored = {};
+  const sent = [];
+  let isSignedIn = false;
+  let isServerDown = false;
+  let time = 1000;
+  let timers = [];
+  const runTimers = async (log) => {
+    const due = timers;
+    timers = [];
+    for (const run of due) run();
+    await log.waitUntilIdle();
+  };
+  const open = () => createEventLog({
+    storage: { get: async (key) => ({ [key]: structuredClone(stored[key]) }), set: async (values) => { Object.assign(stored, structuredClone(values)); } },
+    isSignedIn: async () => isSignedIn,
+    send: async (entries) => { if (isServerDown) throw new Error('down'); sent.push(...entries); },
+    version: '1.0', userAgent: chromeOnMac, now: () => time, wait: (run) => { timers.push(run); }
+  });
+  const log = open();
+  log.record({ level: 'warning', event: 'translation-fallback', message: 'one' });
+  await log.waitUntilIdle();
+  await runTimers(log);
+  assert.equal(sent.length, 0, 'nothing is sent while signed out');
+
+  isSignedIn = true;
+  timers = [];
+  const afterRestart = open();
+  isServerDown = true;
+  await runTimers(afterRestart);
+  isServerDown = false;
+  afterRestart.record({ level: 'info', event: 'word-saved', message: 'two' });
+  await afterRestart.waitUntilIdle();
+  await runTimers(afterRestart);
+  assert.equal(sent.length, 0, 'a failing server is left alone for a while');
+  time += 61_000;
+  afterRestart.record({ level: 'info', event: 'word-saved', message: 'three' });
+  await afterRestart.waitUntilIdle();
+  await runTimers(afterRestart);
+  assert.deepEqual(sent.map(({ message }) => message), ['one', 'two', 'three']);
+  assert.equal(sent[0].device, 'Mac, Chrome 140');
+  assert.deepEqual(stored.dsl_event_log, []);
 }
 
 // 7b. page-bridge.js passes on subtitles, and says so when YouTube refuses them
@@ -632,7 +711,7 @@ await syncPageTools();
 assert.equal(registered.length, 0, 'no site access, no registration');
 
 for (const url of ['https://evil.example/', 'https://www.youtube.com.evil.example/', undefined]) {
-  for (const type of ['DSL_GET_VOCABULARY', 'DSL_REMOVE_WORD', 'DSL_EXPLAIN_GRAMMAR', 'DSL_FIX_SENTENCE', 'DSL_CHECK_WRITING', 'DSL_AUTH_STATUS']) {
+  for (const type of ['DSL_GET_VOCABULARY', 'DSL_REMOVE_WORD', 'DSL_EXPLAIN_GRAMMAR', 'DSL_FIX_SENTENCE', 'DSL_CHECK_WRITING', 'DSL_AUTH_STATUS', 'DSL_LOG_EVENT']) {
     assert.equal((await swPages.sendFrom(url, type, {})).error, 'Not allowed', `${type} from ${url}`);
   }
 }

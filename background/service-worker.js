@@ -87,7 +87,8 @@ const MESSAGE_TYPES = {
   AUTH_STATUS: 'DSL_AUTH_STATUS',
   SYNC_VOCAB_NOW: 'DSL_SYNC_VOCAB_NOW',
   SYNC_PULL_TRANSCRIPT: 'DSL_SYNC_PULL_TRANSCRIPT',
-  SYNC_PUSH_TRANSCRIPT: 'DSL_SYNC_PUSH_TRANSCRIPT'
+  SYNC_PUSH_TRANSCRIPT: 'DSL_SYNC_PUSH_TRANSCRIPT',
+  LOG_EVENT: 'DSL_LOG_EVENT'
 };
 
 chrome.runtime.onInstalled.addListener(async () => {
@@ -903,7 +904,7 @@ async function translateBatch(payload) {
   }
 
   // Primary free & AI-fallback engine: Microsoft Translate (Natural)
-  if (provider === 'microsoft' || Boolean(aiFallbackReason)) {
+  if (provider !== 'free' && provider !== 'chrome_ai') {
     try {
       const translations = await translateBatchMicrosoft(cues, sourceLang, targetLang);
       if (Object.keys(translations).length > 0) {
@@ -2226,7 +2227,79 @@ function toLookupPayload(payload, sender) {
   return { word: payload.word, targetLang: payload.targetLang };
 }
 
-chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+const eventLog = globalThis.DSL_EVENT_LOG?.createEventLog({
+  storage: chrome.storage.local,
+  isSignedIn: async () => Boolean(await getSyncAuth()),
+  send: async (entries) => {
+    const { token } = await getSyncAuth();
+    await callSyncApi('/logs', { method: 'POST', token, body: { entries } });
+  },
+  version: chrome.runtime.getManifest().version,
+  userAgent: navigator.userAgent
+});
+
+const LOG_LEVELS = new Set(['error', 'warning', 'info']);
+
+/** Only what is needed to find a bug: never passwords, keys, the text on other websites, or what is written in the Write tab. */
+async function logAnswer(type, payload, answer) {
+  if (!eventLog || type === MESSAGE_TYPES.LOG_EVENT) return;
+  const action = String(type || 'unknown').replace(/^DSL_/, '').toLowerCase().replaceAll('_', '-');
+  if (!answer.ok) {
+    if (answer.error !== 'Not allowed') {
+      const level = type === MESSAGE_TYPES.AUTH_LOGIN ? 'warning' : 'error';
+      eventLog.record({ level, event: 'request-failed', message: `${action}: ${answer.error}`, details: { action } });
+    }
+    return;
+  }
+  const { data } = answer;
+  if (type === MESSAGE_TYPES.TRANSLATE_BATCH || type === MESSAGE_TYPES.TRANSLATE_TEXT) {
+    await logTranslator(action, payload, data);
+  } else if (type === MESSAGE_TYPES.SAVE_WORD) {
+    eventLog.record({ level: 'info', event: 'word-saved', message: String(payload?.word || '') });
+  } else if (type === MESSAGE_TYPES.AUTH_LOGIN || type === MESSAGE_TYPES.AUTH_LOGOUT) {
+    eventLog.record({ level: 'info', event: action });
+  }
+}
+
+const TRANSLATOR_NAMES = {
+  microsoft: 'Microsoft',
+  free: 'Google',
+  chrome_ai: 'Chrome',
+  gemini: 'Gemini',
+  claude: 'Claude',
+  vps_gemini: 'Gemini',
+  vps_claude: 'Claude'
+};
+
+async function logTranslator(action, payload, data) {
+  const settings = await getSettings();
+  const chosen = settings.translationProvider || 'microsoft';
+  const isGoogleUnexpected = data?.provider === 'free' && chosen !== 'free' && payload?.forceProvider !== 'free';
+  if (!data?.fallbackFromAi && !(chosen === 'microsoft' && isGoogleUnexpected)) return;
+  const used = data.fallbackFromAi && !Object.keys(data.translations || {}).length ? 'the saved translation' : TRANSLATOR_NAMES[data.provider] || data.provider;
+  const reason = data.fallbackReason || 'Microsoft did not answer';
+  eventLog.record({
+    level: 'warning',
+    event: 'translation-fallback',
+    // The whole answer is in the details
+    message: `${TRANSLATOR_NAMES[chosen] || chosen} did not translate, ${used} was used. ${String(reason).split('{')[0].replace(/[:\s]+$/, '')}`,
+    details: {
+      action,
+      chosen,
+      used,
+      reason,
+      model: resolveModelId(CLOUD_PROVIDERS[chosen] || chosen, settings) || '',
+      lines: payload?.cues?.length || 1,
+      videoTitle: payload?.videoTitle || ''
+    }
+  });
+}
+
+chrome.runtime.onMessage.addListener((message, sender, respond) => {
+  const sendResponse = (answer) => {
+    logAnswer(message?.type, message?.payload, answer).catch(() => {});
+    respond(answer);
+  };
   (async () => {
     try {
       if (!checkIsMessageAllowed(message?.type, sender)) throw new Error('Not allowed');
@@ -2346,6 +2419,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case MESSAGE_TYPES.SYNC_PUSH_TRANSCRIPT: {
           const result = await pushTranscriptToServer(message.payload || {});
           sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.LOG_EVENT: {
+          const { level, event, message: text, details } = message.payload || {};
+          if (LOG_LEVELS.has(level) && event) eventLog?.record({ level, event: String(event), message: text, details });
+          sendResponse({ ok: true });
           break;
         }
         default:

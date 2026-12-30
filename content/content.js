@@ -4,6 +4,9 @@
 
   const { DEFAULT_SETTINGS, STORAGE_KEYS, MESSAGE_TYPES, mergeSettings } = globalThis.DSL_CONSTANTS;
   const {
+    MAX_GROUP_WORDS,
+    describeAiFailure,
+    findSavedGroups,
     normalizeSubtitleText,
     tokenizeSubtitle,
     parseYouTubeTimedText,
@@ -52,6 +55,9 @@
   const MAX_VIDEO_CACHE_BYTES = 4 * 1024 * 1024;
   const PREFETCH_WINDOW_SIZE = 15;
   const NOTICE_MS = 8000;
+  const CLICK_AFTER_DRAG_MS = 300;
+  const FIRST_AI_RETRY_MS = 60_000;
+  const LONGEST_AI_RETRY_MS = 10 * 60_000;
   const PERSIST_INTERVAL_MS = 1500;
   const FREE_DEBOUNCE_MS = 100;
   const AI_DEBOUNCE_MS = 320;
@@ -106,6 +112,9 @@
     blurRevealed: false,
     shadowPausedCueId: -1,
     lastClickedWordIdx: -1,
+    pickedWords: { first: -1, last: -1, lineText: '' },
+    wordDrag: null,
+    wordDraggedAt: 0,
     renderedWordSlots: [], // [{ btn, start, end }] for zero-rebuild karaoke highlight
     lastActiveWordIdx: -1,
     toastTimer: null,
@@ -119,6 +128,9 @@
     prefetchPausedByUser: false,
     sessionAiFallback: false,
     sessionAiFallbackReason: '',
+    aiRetryTimer: 0,
+    aiRetryMs: FIRST_AI_RETRY_MS,
+    freeEngineInUse: '',
     loadedVideoCacheKey: '',
     isReady: false, // settings are loaded
     refusedVideoId: '', // YouTube would not give this video's subtitles
@@ -758,6 +770,8 @@
       align-items: center;
       vertical-align: bottom;
       transition: background-color 0.12s ease, color 0.12s ease;
+      touch-action: pan-y;
+      user-select: none;
     }
 
     .dsl-word-ipa {
@@ -794,11 +808,30 @@
       outline: none;
     }
 
-    .dsl-word.is-saved {
-      text-decoration: underline;
-      text-decoration-color: #45cb7c;
-      text-decoration-thickness: 2px;
-      text-underline-offset: 4px;
+    .dsl-gap {
+      white-space: pre-wrap;
+    }
+
+    /* Same height as the words, so a group has one line under it and one background */
+    .dsl-gap.is-saved,
+    .dsl-gap.is-picked {
+      display: inline-block;
+      vertical-align: bottom;
+      padding: 1px 0;
+      white-space: pre;
+    }
+
+    /* Closes the small space that pronunciation puts around each word */
+    .dsl-source-line.has-phonetics .dsl-gap.is-saved,
+    .dsl-source-line.has-phonetics .dsl-gap.is-picked {
+      margin: 0 -1px;
+      padding: 4px 1px 1px;
+    }
+
+    .dsl-word.is-saved,
+    .dsl-gap.is-saved {
+      border-radius: 0;
+      box-shadow: inset 0 -2px 0 #45cb7c;
     }
 
     /* Karaoke word-by-word highlight synced with speaker */
@@ -816,6 +849,19 @@
       color: var(--dsl-highlight-color, #45cb7c);
       background: var(--dsl-highlight-bg, rgba(69, 203, 124, 0.22));
       border-radius: 5px;
+    }
+
+    /* The words being grouped or looked up, above karaoke colors */
+    .dsl-source-line .dsl-word.is-picked.is-picked,
+    .dsl-source-line .dsl-gap.is-picked {
+      opacity: 1;
+      border-radius: 0;
+      background: #fffdf5;
+      color: #1a1a20;
+    }
+
+    .dsl-source-line .dsl-word.is-picked.is-picked .dsl-word-ipa {
+      color: #13773a;
     }
 
     /* Word Lookup Popover */
@@ -1267,6 +1313,22 @@
     }
   }
 
+  /** Kept for the log page on the Watchword website. */
+  function logEvent(level, event, message, details = {}) {
+    const payload = { level, event, message, details: { ...details, videoId: getCurrentVideoId(), site: location.hostname } };
+    sendMessage(MESSAGE_TYPES.LOG_EVENT, payload);
+  }
+
+  /** YouTube's own errors arrive here too, and are not ours to report. */
+  function logOwnError(error, message) {
+    const stack = String(error?.stack || '');
+    if (stack.includes(chrome.runtime?.getURL?.('') || 'no extension')) {
+      logEvent('error', 'crash', error?.message || message, { stack: stack.slice(0, 1200) });
+    }
+  }
+  window.addEventListener('error', (event) => logOwnError(event.error, event.message));
+  window.addEventListener('unhandledrejection', (event) => logOwnError(event.reason, 'Unhandled rejection'));
+
   async function loadInitialState() {
     try {
       const data = await chrome.storage.local.get([
@@ -1395,7 +1457,7 @@
 
     const sourceLine = document.createElement('div');
     sourceLine.className = 'dsl-source-line';
-    sourceLine.addEventListener('mouseup', () => handlePhraseSelection(sourceLine));
+    setupWordGrouping(sourceLine);
 
     const targetLine = document.createElement('div');
     targetLine.className = 'dsl-target-line';
@@ -1512,7 +1574,7 @@
       ? [
           ['Click word', 'Highlight & speak word'],
           ['Double-click', 'Look up & 🧠 Grammar'],
-          ['Shift + Click', 'Look up full phrase'],
+          ['Drag over words', 'Look up a phrase (or Shift + Click)'],
           ['R', 'Loop current line (🔁)'],
           ['A / S / D', 'Prev / Repeat / Next line'],
           ['V', 'Reveal blurred line'],
@@ -1520,7 +1582,7 @@
         ]
       : [
           ['Click word', 'Look up & 🧠 Grammar'],
-          ['Shift + Click', 'Look up full phrase'],
+          ['Drag over words', 'Look up a phrase (or Shift + Click)'],
           ['R', 'Loop current line (🔁)'],
           ['A / S / D', 'Prev / Repeat / Next line'],
           ['V', 'Reveal blurred line'],
@@ -1911,14 +1973,60 @@
     if (state.overlayRoot?.classList.contains('has-notice')) hideToast();
   }
 
-  function handlePhraseSelection(sourceLineEl) {
-    const sel = state.shadowRoot?.getSelection?.() || window.getSelection();
-    const raw = String(sel?.toString?.() || '').replace(/\s+/g, ' ').trim();
-    if (!raw || !raw.includes(' ')) return;
-    const words = raw.split(' ').filter(Boolean);
-    if (words.length < 2 || words.length > 8) return;
-    sel?.removeAllRanges?.();
-    openWordPopover(raw, sourceLineEl);
+  function getWordIndexAt(x, y) {
+    const button = state.shadowRoot?.elementFromPoint(x, y)?.closest?.('.dsl-word');
+    return button ? Number(button.dataset.index) : -1;
+  }
+
+  /** Shows which words are being grouped or looked up, as one piece. Kept when the line is drawn again. */
+  function markPickedWords(first = -1, last = -1) {
+    state.pickedWords = { first, last, lineText: state.currentSourceText };
+    for (const el of state.sourceLineEl?.children || []) {
+      const index = Number(el.dataset.index);
+      const isWord = el.classList.contains('dsl-word');
+      el.classList.toggle('is-picked', first >= 0 && index >= (isWord ? first : first + 1) && index <= last);
+    }
+  }
+
+  function lookUpGroup(first, last) {
+    const buttons = [...state.sourceLineEl.querySelectorAll('.dsl-word')].slice(first, last + 1);
+    if (!buttons.length) return;
+    openWordPopover(buttons.map((button) => button.dataset.word).join(' '), buttons[0]);
+    markPickedWords(first, last);
+  }
+
+  /** Browsers cannot select text inside buttons, so dragging over the words is followed here. */
+  function setupWordGrouping(sourceLineEl) {
+    sourceLineEl.addEventListener('pointerdown', (event) => {
+      const start = event.button === 0 ? getWordIndexAt(event.clientX, event.clientY) : -1;
+      state.wordDrag = start < 0 ? null : { start, group: null, lineText: state.currentSourceText };
+    });
+    window.addEventListener('pointermove', (event) => {
+      const drag = state.wordDrag;
+      if (!drag) return;
+      const index = getWordIndexAt(event.clientX, event.clientY);
+      if (index < 0 || (index === drag.start && !drag.group)) return;
+      if (!drag.group && state.videoEl && !state.videoEl.paused) {
+        // The line must not move on while words are chosen. Closing the card plays the video again
+        state.videoEl.pause();
+        state.pausedByLookup = true;
+      }
+      const reach = Math.min(Math.abs(index - drag.start), MAX_GROUP_WORDS - 1);
+      drag.group = index < drag.start ? { first: drag.start - reach, last: drag.start } : { first: drag.start, last: drag.start + reach };
+      markPickedWords(drag.group.first, drag.group.last);
+    }, true);
+    window.addEventListener('pointerup', () => {
+      const group = state.wordDrag?.lineText === state.currentSourceText ? state.wordDrag?.group : null;
+      state.wordDrag = null;
+      if (!group) return;
+      // Browsers can send a click right after the drag
+      state.wordDraggedAt = Date.now();
+      lookUpGroup(group.first, group.last);
+    }, true);
+    window.addEventListener('pointercancel', () => {
+      if (state.wordDrag?.group) markPickedWords();
+      state.wordDrag = null;
+    }, true);
   }
 
   function syncControlsVisibility() {
@@ -1969,6 +2077,9 @@
       state.renderedWordSlots = [];
       state.lastActiveWordIdx = -1;
       let wordIdx = 0;
+      const savedGroups = findSavedGroups(wordList.map((w) => w.normalized), state.savedWords);
+      const isInSavedGroup = (index, isWord) =>
+        savedGroups.some(({ first, last }) => index >= (isWord ? first : first + 1) && index <= last);
 
       // Compute per-word [start, end] timings from exact json3 wordTimings or proportional interpolation
       const activeCue =
@@ -1983,9 +2094,8 @@
           const btn = document.createElement('button');
           btn.type = 'button';
           btn.className = 'dsl-word';
-          if (state.savedWords.has(token.normalized)) {
-            btn.classList.add('is-saved');
-          }
+          btn.dataset.index = String(currentIdx);
+          btn.classList.toggle('is-saved', isInSavedGroup(currentIdx, true));
 
           const ipaSpan = document.createElement('span');
           ipaSpan.className = 'dsl-word-ipa';
@@ -2016,18 +2126,15 @@
           btn.title = isClickToPractise ? 'Click: practise speaking · Double-click: look up word' : lookupHint;
           btn.addEventListener('click', (event) => {
             event.stopPropagation();
+            if (Date.now() - state.wordDraggedAt < CLICK_AFTER_DRAG_MS) return;
             if (event.shiftKey && state.lastClickedWordIdx >= 0 && state.lastClickedWordIdx !== currentIdx) {
               clearTimeout(state.wordClickTimer);
               state.wordClickTimer = null;
               const from = Math.min(state.lastClickedWordIdx, currentIdx);
               const to = Math.max(state.lastClickedWordIdx, currentIdx);
-              if (to - from <= 7) {
-                const phrase = wordList
-                  .slice(from, to + 1)
-                  .map((w) => w.text)
-                  .join(' ');
+              if (to - from < MAX_GROUP_WORDS) {
                 state.lastClickedWordIdx = currentIdx;
-                openWordPopover(phrase, btn);
+                lookUpGroup(from, to);
                 return;
               }
             }
@@ -2042,6 +2149,7 @@
                 clip: wordClip,
                 lineText: state.currentSourceText
               });
+              markPickedWords(currentIdx, currentIdx);
               return;
             }
 
@@ -2068,6 +2176,7 @@
             clearSpeakingTargetHighlight();
             state.lastClickedWordIdx = currentIdx;
             openWordPopover(token.text, btn);
+            markPickedWords(currentIdx, currentIdx);
           });
           if (computedTimes[currentIdx]) {
             state.renderedWordSlots.push({
@@ -2078,10 +2187,19 @@
           }
           fragment.appendChild(btn);
         } else {
-          fragment.appendChild(document.createTextNode(token.text));
+          // Belongs to a group only when the words on both sides do
+          const gap = document.createElement('span');
+          gap.className = 'dsl-gap';
+          gap.dataset.index = String(wordIdx);
+          gap.textContent = token.text;
+          gap.classList.toggle('is-saved', isInSavedGroup(wordIdx, false));
+          fragment.appendChild(gap);
         }
       }
       state.sourceLineEl.replaceChildren(fragment);
+      // Saving a word draws the line again
+      const { first, last, lineText } = state.pickedWords;
+      if (lineText === state.currentSourceText) markPickedWords(first, last);
 
       // Rebuilt buttons (e.g. after saving a word) must keep the practised word highlighted
       if (state.speakingTargetWordIdx >= 0) {
@@ -2245,6 +2363,8 @@
   /** For showing who translated a saved video. 'free' has always meant Google Translate in the settings. */
   function getEngineName(stage) {
     const provider = stage === 'ai' ? state.settings.translationProvider || '' : getActiveFreeProvider();
+    // Google steps in when Microsoft does not answer
+    if (stage !== 'ai' && state.freeEngineInUse === 'free') return 'google';
     const names = { free: 'google', vps_claude: 'claude', vps_gemini: 'gemini' };
     return names[provider] || provider;
   }
@@ -2578,7 +2698,9 @@
     state.progressEl.classList.toggle('is-paused', state.prefetchPausedByUser && pct < 100);
     state.progressRingEl.setAttribute('stroke-dashoffset', String(offset.toFixed(2)));
     const prefix = state.prefetchPausedByUser && pct < 100 ? '⏸ ' : useAi ? '✦ ' : '';
-    state.progressTextEl.textContent = `${prefix}${pct}%`;
+    // Stays for as long as the free translation does, also after the message is gone
+    const suffix = state.sessionAiFallback ? ' · Microsoft, not AI' : '';
+    state.progressTextEl.textContent = `${prefix}${pct}%${suffix}`;
 
     const provider = state.settings.translationProvider || 'microsoft';
     const engineLabel = useAi
@@ -2590,7 +2712,7 @@
             ? 'Claude AI'
             : 'Gemini AI'
       : state.sessionAiFallback
-        ? 'Microsoft Translate (Auto Fallback)'
+        ? `${state.sessionAiFallbackReason}. Microsoft Translate is used until it works again`
         : provider === 'microsoft'
           ? 'Microsoft Translate (Free)'
           : provider === 'chrome_ai'
@@ -2672,6 +2794,85 @@
     }
   }
 
+  /** Free translation takes over for a while. The learner's choice in the settings stays, and AI is tried again. */
+  function startAiFallback(reason) {
+    state.sessionAiFallback = true;
+    state.sessionAiFallbackReason = describeAiFailure(state.settings.translationProvider, reason);
+    showNotice(`${state.sessionAiFallbackReason}. Using Microsoft Translate until it works again.`);
+    updateTranslationProgressUI();
+    scheduleAiRetry();
+  }
+
+  function resetAiFallback() {
+    clearTimeout(state.aiRetryTimer);
+    state.sessionAiFallback = false;
+    state.sessionAiFallbackReason = '';
+    state.aiRetryMs = FIRST_AI_RETRY_MS;
+    state.freeEngineInUse = '';
+  }
+
+  function scheduleAiRetry() {
+    clearTimeout(state.aiRetryTimer);
+    state.aiRetryTimer = setTimeout(retryAi, state.aiRetryMs);
+    state.aiRetryMs = Math.min(state.aiRetryMs * 2, LONGEST_AI_RETRY_MS);
+  }
+
+  /** Asks for the next few lines only. The free translations stay on screen until the AI has really answered. */
+  async function retryAi() {
+    if (!state.sessionAiFallback) return;
+    const time = state.videoEl?.currentTime || 0;
+    const cues = state.timelineCues
+      .filter((cue) => cue.end >= time && !state.translationCache.has(getCacheKey(cue.text, 'ai')))
+      .slice(0, PREFETCH_WINDOW_SIZE);
+    if (!cues.length || state.videoEl?.paused || document.hidden) {
+      scheduleAiRetry();
+      return;
+    }
+    const gen = state.prefetchGeneration;
+    const response = await sendMessage(MESSAGE_TYPES.TRANSLATE_BATCH, {
+      cues: cues.map(({ id, text }) => ({ id, text })),
+      sourceLang: state.settings.sourceLang,
+      targetLang: state.settings.targetLang,
+      videoTitle: getCurrentVideoTitle(),
+      isFreeFallbackSkipped: true
+    });
+    if (gen !== state.prefetchGeneration) return;
+    if (!response?.ok || !response.data?.isAi) {
+      scheduleAiRetry();
+      return;
+    }
+    for (const cue of cues) {
+      const translated = String(response.data.translations[String(cue.id)] || '').trim();
+      if (translated) setCache(getCacheKey(cue.text, 'ai'), translated);
+    }
+    resetAiFallback();
+    showToast(`${getAiName()} is translating again`, 4000);
+    logEvent('info', 'ai-recovered', `${getAiName()} is translating again`);
+    const current = findCachedTranslation(state.currentSourceText);
+    if (current) {
+      state.currentTranslatedText = current.text;
+      state.currentTranslationIsAi = current.isAi;
+      scheduleRender();
+    }
+    schedulePersistVideoCache();
+    updateTranslationProgressUI();
+    triggerPrefetchAroundCurrentTime();
+  }
+
+  function getAiName() {
+    return state.settings.translationProvider.includes('claude') ? 'Claude' : 'Gemini';
+  }
+
+  /** An AI is chosen for subtitles, but there is no account or key to use it with. */
+  function noticeMissingAiAccess() {
+    const provider = state.settings.translationProvider || 'microsoft';
+    const isAiChosen = ['gemini', 'claude', 'vps_gemini', 'vps_claude'].includes(provider);
+    if (!isAiChosen || state.settings.aiScope === 'lookup_only' || hasAi() || !state.settings.showTranslation) return;
+    const need = provider.startsWith('vps_') ? 'you to sign in under Account & sync' : 'an API key in Settings';
+    showNotice(`${getAiName()} needs ${need}. Using Microsoft Translate.`);
+    logEvent('warning', 'ai-not-set-up', `${getAiName()} needs ${need}`);
+  }
+
   async function prefetchWindow(windowIndex) {
     if (!state.settings.enabled || !state.settings.showTranslation) return false;
     if (!state.timelineCues.length || windowIndex < 0) return false;
@@ -2740,11 +2941,9 @@
     // If Cloud/AI failed (e.g. away from home IP), temporarily fall back to Microsoft Translate
     // for this video without changing the user's saved setting — auto-recovers on next video!
     if (wantAi && response.data.fallbackFromAi && !state.sessionAiFallback) {
-      state.sessionAiFallback = true;
-      state.sessionAiFallbackReason = response.data.fallbackReason || 'AI unavailable';
-      showToast('⚡ Cloud AI unavailable — using Microsoft Translate (Free)');
-      updateTranslationProgressUI();
+      startAiFallback(response.data.fallbackReason);
     }
+    if (!response.data.isAi) state.freeEngineInUse = response.data.provider || '';
     if (hasSavedFreeLines && response.data.fallbackFromAi) return true;
 
     for (const item of batch) {
@@ -2915,6 +3114,7 @@
     if (state.refusedVideoId !== currentVid || getCurrentVideoId() !== currentVid) return;
 
     const reason = status === 429 ? 'YouTube is limiting subtitles right now' : 'YouTube could not load the subtitles';
+    logEvent('warning', 'subtitles-refused', reason, { status, isSavedCopyShown: cues.length > 0 });
     if (cues.length) {
       showNotice(`${reason}. Showing your saved copy.`);
       await useTimeline(currentVid, cues);
@@ -2956,19 +3156,20 @@
   }
 
   async function useTimeline(videoId, cues) {
+    logEvent('info', 'video-started', getCurrentVideoTitle(), { lines: cues.length, translator: state.settings.translationProvider });
     state.timelineVideoId = videoId;
     state.timelineCues = cues;
     setLoopCue(null);
     state.activeTimelineIndex = -1;
     state.prefetchedWindows.clear();
     state.prefetchGeneration++;
-    state.sessionAiFallback = false;
-    state.sessionAiFallbackReason = '';
+    resetAiFallback();
     state.loadedVideoCacheKey = '';
 
     // Hydrate previously translated cues for this video from chrome.storage.local (0 API calls!)
     await hydrateVideoTranslationCache(videoId);
 
+    noticeMissingAiAccess();
     updateTranslationProgressUI();
     triggerPrefetchAroundCurrentTime();
     syncFromTimeline();
@@ -3148,6 +3349,7 @@
   function closeWordPopover() {
     if (!state.popoverOpen) return;
     state.popoverOpen = false;
+    markPickedWords();
     if (state.popoverEl) {
       state.popoverEl.hidden = true;
     }
@@ -4153,8 +4355,7 @@
       ) {
         state.prefetchedWindows.clear();
         state.prefetchGeneration++;
-        state.sessionAiFallback = false;
-        state.sessionAiFallbackReason = '';
+        resetAiFallback();
         state.loadedVideoCacheKey = '';
         hydrateVideoTranslationCache().then(() => {
           updateTranslationProgressUI();
@@ -4212,8 +4413,7 @@
     state.activeTimelineIndex = -1;
     state.prefetchedWindows.clear();
     state.prefetchGeneration++;
-    state.sessionAiFallback = false;
-    state.sessionAiFallbackReason = '';
+    resetAiFallback();
     state.loadedVideoCacheKey = '';
     state.refusedVideoId = '';
     clearNotice();

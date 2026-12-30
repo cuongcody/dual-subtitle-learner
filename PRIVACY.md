@@ -1,6 +1,6 @@
 # Privacy Policy for Watchword CC
 
-Last updated: December 24, 2026
+Last updated: December 30, 2026
 
 ## Overview
 
@@ -30,12 +30,13 @@ Watchword CC ("the Extension", formerly Dual Subtitle Learner for YouTube) displ
    - Your email address and password, sent over HTTPS to register and sign in.
    - Your saved vocabulary, as listed above, and the words you delete.
    - For videos you watch with dual subtitles: the video ID, video title, caption text and translations.
+   - A log for finding problems: errors, which translator was used, videos opened and words saved, with the time, the extension version, and your browser and system. It never contains passwords, API keys, or text from other websites or the Write tab. The server keeps it for 30 days, and you can delete it on the server's Logs page.
 
 ## How Data Is Stored
 
 Without an account, your settings, vocabulary and cached translations stay in your browser's extension storage (`chrome.storage.local`). AI meanings of recently looked-up words, with their sentences, and your Write tab draft are kept only until you close the browser.
 
-With an account, the data in item 5 is also stored on the server you connected to. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings and API keys are not synced.
+With an account, the data in item 5 is also stored on the server you connected to. Up to 200 log entries wait in your browser until you are signed in and they can be sent. The first time you sign in, words and cached translations already in your browser are uploaded too. Your settings and API keys are not synced.
 
 ## Third-Party Services
 

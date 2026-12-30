@@ -384,7 +384,52 @@
       : convertIpaToRespelling(raw, 'simple');
   }
 
+  const AI_FAILURES = [
+    [/failed to fetch|networkerror|load failed/i, () => 'The AI server could not be reached'],
+    [/usage limits|credit balance|billing/i, (name) => `${name} has reached its spending limit`],
+    [/HTTP 429/, (name) => `${name} has reached its request limit`],
+    [/HTTP 5\d\d/, (name) => `${name} is overloaded`],
+    [/HTTP 40[13]/, (name) => `${name} does not accept the API key`],
+    [/HTTP 404/, (name) => `${name} does not have this model any more`],
+    [/HTTP \d|no usable|empty|invalid batch/i, (name) => `${name} sent an answer that could not be used`]
+  ];
+
+  /** Why an AI did not translate, short enough to show over a video. Raw answers from its server are never shown. */
+  function describeAiFailure(provider, reason) {
+    const name = String(provider).includes('claude') ? 'Claude' : 'Gemini';
+    const text = String(reason || '').trim();
+    if (!text) return `${name} did not answer`;
+    const known = AI_FAILURES.find(([pattern]) => pattern.test(text));
+    return known ? known[1](name) : text.slice(0, 120).replace(/\.$/, '');
+  }
+
+  const MAX_GROUP_WORDS = 8;
+
+  function normalizeApostrophes(word) {
+    return word.replace(/’/g, "'");
+  }
+
+  /** Where saved words and groups of words are in a line. Longer ones first, so a phrase wins over a word inside it. */
+  function findSavedGroups(lineWords, savedWords) {
+    const words = lineWords.map(normalizeApostrophes);
+    const saved = new Set([...savedWords].map((text) => tokenizeSubtitle(text).filter((t) => t.type === 'word').map((t) => normalizeApostrophes(t.normalized)).join(' ')));
+    const isTaken = words.map(() => false);
+    const groups = [];
+    for (let length = Math.min(MAX_GROUP_WORDS, words.length); length > 0; length--) {
+      for (let first = 0; first + length <= words.length; first++) {
+        const last = first + length - 1;
+        if (isTaken.slice(first, last + 1).includes(true) || !saved.has(words.slice(first, last + 1).join(' '))) continue;
+        isTaken.fill(true, first, last + 1);
+        groups.push({ first, last });
+      }
+    }
+    return groups;
+  }
+
   const api = {
+    MAX_GROUP_WORDS,
+    findSavedGroups,
+    describeAiFailure,
     normalizeSubtitleText,
     tokenizeSubtitle,
     formatTimestamp,

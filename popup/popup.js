@@ -1165,6 +1165,14 @@
   };
   const newWordLookup = createWordLookup(els.newWordSlot, tabHost);
 
+  function logCrash(error) {
+    const details = { stack: String(error?.stack || '').slice(0, 1200), place: 'popup' };
+    const payload = { level: 'error', event: 'crash', message: error?.message || 'Unknown error', details };
+    chrome.runtime.sendMessage({ type: MESSAGE_TYPES.LOG_EVENT, payload }).catch(() => {});
+  }
+  window.addEventListener('error', (event) => logCrash(event.error));
+  window.addEventListener('unhandledrejection', (event) => logCrash(event.reason));
+
   async function init() {
     populateSelect(els.targetLang, TARGET_LANGUAGES);
     populateSelect(els.sourceLang, SOURCE_LANGUAGES);
