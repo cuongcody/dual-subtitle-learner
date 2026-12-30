@@ -124,6 +124,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 2.7.0 | 2026-12-30 | New colors from the Watchword icon, and a light and a dark theme that follow your device or your choice. | Draft |
 | 2.6.1 | 2026-12-30 | When YouTube limits subtitles, your saved copy is shown, or a message says why there are none. Saved videos remember who translated them. | Draft |
 | 2.6.0 | 2026-12-29 | Add words yourself: type a word or short phrase in the Words tab, look up its meaning, then save it. | Draft |
 | 2.5.1 | 2026-12-29 | Flashcard reviews stay correct across devices: pressing Again is no longer undone by syncing, due dates are kept, and opening the popup shows reviews made elsewhere. | Draft |
