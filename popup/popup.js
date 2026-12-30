@@ -198,10 +198,14 @@
       els.vpsModelLabel.textContent = isGemini ? 'Gemini model' : 'Claude model';
       const list = (isGemini ? GEMINI_MODELS : CLAUDE_MODELS).filter((m) => m.code !== 'custom');
       populateSelect(els.vpsModel, list);
-      els.vpsModel.value = isGemini
-        ? state.settings.geminiModel && state.settings.geminiModel !== 'custom'
+      const safeGeminiModel =
+        state.settings.geminiModel &&
+        state.settings.geminiModel !== 'custom' &&
+        !/^gemini-(1\.5|2\.0|2\.5)-/i.test(state.settings.geminiModel)
           ? state.settings.geminiModel
-          : 'gemini-3.8-flash'
+          : 'gemini-3.5-flash-lite';
+      els.vpsModel.value = isGemini
+        ? safeGeminiModel
         : state.settings.claudeModel && state.settings.claudeModel !== 'custom'
           ? state.settings.claudeModel
           : 'claude-haiku-5-5';
@@ -223,7 +227,10 @@
     els.translationProvider.value = state.settings.translationProvider || 'microsoft';
     els.aiScope.value = state.settings.aiScope || 'both';
     els.serverUrl.value = state.settings.serverUrl || '';
-    els.geminiModel.value = state.settings.geminiModel || 'gemini-3.8-flash';
+    const rawGeminiModel = state.settings.geminiModel || 'gemini-3.8-flash';
+    els.geminiModel.value = /^gemini-(1\.5|2\.0|2\.5)-/i.test(rawGeminiModel)
+      ? 'gemini-3.5-flash-lite'
+      : rawGeminiModel;
     els.geminiCustomModel.value = state.settings.geminiCustomModel || '';
     els.geminiApiKey.value = state.settings.geminiApiKey || '';
     els.claudeModel.value = state.settings.claudeModel || 'claude-haiku-5-5';

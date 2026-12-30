@@ -324,9 +324,14 @@ function resolveModelId(provider, settings) {
     if (settings.geminiModel === 'custom' && settings.geminiCustomModel?.trim()) {
       return settings.geminiCustomModel.trim();
     }
-    return settings.geminiModel && settings.geminiModel !== 'custom'
+    const chosen = settings.geminiModel && settings.geminiModel !== 'custom'
       ? settings.geminiModel
       : 'gemini-3.8-flash';
+    // Auto-migrate retired Gemini 2.5 / 2.0 / 1.5 IDs to Gemini 3.5 Flash-Lite
+    if (/^gemini-(1\.5|2\.0|2\.5)-/i.test(chosen)) {
+      return 'gemini-3.5-flash-lite';
+    }
+    return chosen;
   }
   if (provider === 'claude') {
     if (settings.claudeModel === 'custom' && settings.claudeCustomModel?.trim()) {

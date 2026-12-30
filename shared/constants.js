@@ -68,9 +68,12 @@
 
   const GEMINI_MODELS = [
     { code: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Latest, Recommended)' },
-    { code: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Stable)' },
     { code: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Ultra-fast)' },
-    { code: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Legacy)' },
+    { code: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash (Stable)' },
+    { code: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+    { code: 'gemini-4-argon', label: 'Gemini 4 Argon' },
+    { code: 'gemini-4-neon', label: 'Gemini 4 Neon' },
+    { code: 'gemini-4-carbon', label: 'Gemini 4 Carbon' },
     { code: 'custom', label: 'Custom model ID…' }
   ];
 
