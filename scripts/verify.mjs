@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
+import { updateSafariProject } from './safari-project.mjs';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -1147,6 +1149,37 @@ async function openWatchPage() {
   await page.receive({ type: 'TIMEDTEXT_REFUSED', url: 'https://www.youtube.com/api/timedtext?v=fifth', status: 429 });
   page.wait(500);
   assert.equal(page.label(), '', 'refused subtitles are not loading any more');
+}
+
+// Updating a Safari project changes the extension's files and the version, never the signing settings
+{
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'watchword-safari-'));
+  try {
+    const settings = (projectVersion) =>
+      `"PRODUCT_BUNDLE_IDENTIFIER": "my.own.id", "DEVELOPMENT_TEAM": "ABCDE12345", "MARKETING_VERSION": "${projectVersion}"\n` +
+      `PRODUCT_BUNDLE_IDENTIFIER = my.own.id; DEVELOPMENT_TEAM = ABCDE12345; MARKETING_VERSION = ${projectVersion};`;
+    const projectFile = path.join(folder, 'App.xcodeproj', 'project.xcproj');
+    const resources = path.join(folder, 'App Extension', 'Resources');
+    fs.mkdirSync(path.dirname(projectFile), { recursive: true });
+    fs.mkdirSync(path.join(resources, 'popup'), { recursive: true });
+    fs.writeFileSync(projectFile, settings('1.0'));
+    fs.writeFileSync(path.join(resources, 'popup', 'removed-long-ago.js'), '');
+
+    updateSafariProject({ projectFile, resources });
+
+    const { key, ...safariManifest } = manifest;
+    assert.equal(fs.readFileSync(projectFile, 'utf8'), settings(manifest.version), 'only the version changes');
+    assert.deepEqual(JSON.parse(fs.readFileSync(path.join(resources, 'manifest.json'), 'utf8')), safariManifest);
+    assert.ok(fs.existsSync(path.join(resources, 'content', 'content.js')));
+    assert.ok(!fs.existsSync(path.join(resources, 'popup', 'removed-long-ago.js')), 'files that are gone do not stay behind');
+
+    fs.writeFileSync(projectFile, 'no version here');
+    fs.writeFileSync(path.join(resources, 'manifest.json'), 'untouched');
+    assert.throws(() => updateSafariProject({ projectFile, resources }), /MARKETING_VERSION/);
+    assert.equal(fs.readFileSync(path.join(resources, 'manifest.json'), 'utf8'), 'untouched', 'nothing changes when it cannot finish');
+  } finally {
+    fs.rmSync(folder, { recursive: true, force: true });
+  }
 }
 
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');

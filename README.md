@@ -37,7 +37,7 @@ Download the latest browser packages from [GitHub Releases](https://github.com/c
 - **Mozilla Firefox (Desktop & Android 128+)**:
   - Download `dual-subtitle-learner-v<VER>-firefox.zip`. On Desktop, open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → select `manifest.json` inside the unzipped folder (or the `.zip`).
 - **Safari (macOS & iOS/iPadOS)**:
-  - Run `./scripts/convert-safari-macos.sh` (macOS) or `./scripts/convert-ios-safari.sh` (iOS/iPadOS), then build & run in Xcode.
+  - Run `./scripts/convert-safari-macos.sh` (macOS) or `./scripts/convert-ios-safari.sh` (iOS/iPadOS), then build & run in Xcode. Run it again after every update: it only replaces the extension's files and the version, and keeps your signing team and app IDs.
 
 **On a phone or a TV?** See [docs/mobile-and-tv-setup.md](docs/mobile-and-tv-setup.md) for step-by-step setup on iPhone, Android and TV.
 

@@ -26,18 +26,15 @@ You need:
 
 ### 1.1 Copy the current extension files into the Xcode project
 
-The `ios-safari/` project already holds your signing settings, but its extension files can be out of date. Copy the current ones in from the repo root:
+Run this from the repo root, the first time and after every update:
 
 ```bash
-R="ios-safari/Dual Subtitle Learner/Dual Subtitle Learner Extension/Resources"
-for d in background content popup shared icons vendor; do rsync -a --delete "$d/" "$R/$d/"; done
-cp manifest.json "$R/manifest.json"
-grep '"version"' "$R/manifest.json"
+./scripts/convert-ios-safari.sh
 ```
 
-From version 2.0.0 the extension needs the `vendor` folder. If your Xcode project was made before that, add it once: drag `Resources/vendor` into the **Dual Subtitle Learner Extension** group in Xcode, choose **Create folder references**, and tick the extension target. Without it, the extension won't start.
+If `ios-safari/` already has an Xcode project, only the extension's files and the version change. Your signing team and app IDs stay. Otherwise the script creates the project. That folder isn't in git, so keep it.
 
-Don't use `scripts/convert-ios-safari.sh` for updates. It deletes and regenerates the whole `ios-safari/` folder, including the signing settings, and that folder isn't in git.
+If the script names a folder to add, your project was made before that folder existed. Drag it from `Resources` into the **Dual Subtitle Learner Extension** group in Xcode, choose **Create folder references**, and tick the extension target. Without it, the extension won't start.
 
 ### 1.2 Install it on the iPhone
 

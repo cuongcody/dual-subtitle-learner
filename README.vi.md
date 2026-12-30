@@ -35,7 +35,7 @@ Tải gói cài đặt mới nhất tại [GitHub Releases](https://github.com/c
 - **Mozilla Firefox (Desktop & Android 128+)**:
   - Tải `dual-subtitle-learner-v<VER>-firefox.zip`. Trên máy tính, mở `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → chọn file `manifest.json` (hoặc file `.zip`).
 - **Safari (macOS & iOS/iPadOS)**:
-  - Chạy `./scripts/convert-safari-macos.sh` (macOS) hoặc `./scripts/convert-ios-safari.sh` (iOS/iPadOS), sau đó mở Xcode để Build & Run.
+  - Chạy `./scripts/convert-safari-macos.sh` (macOS) hoặc `./scripts/convert-ios-safari.sh` (iOS/iPadOS), sau đó mở Xcode để Build & Run. Chạy lại sau mỗi lần cập nhật: script chỉ thay các tệp của tiện ích và số phiên bản, giữ nguyên team ký và ID ứng dụng.
 
 **Dùng trên điện thoại hoặc TV?** Xem hướng dẫn chi tiết từng bước cho iPhone, Android và TV tại [docs/mobile-and-tv-setup.md](docs/mobile-and-tv-setup.md).
 
