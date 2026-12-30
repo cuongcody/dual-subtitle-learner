@@ -168,6 +168,27 @@ const parsedXml = textUtils.parseYouTubeTimedText(xmlSample);
 assert.equal(parsedXml.length, 1);
 assert.equal(parsedXml[0].text, "It's & working");
 
+// 7a. Subtitle colours: old defaults become the icon's colours, chosen ones stay
+{
+  const { DEFAULT_SETTINGS, mergeSettings } = require(path.join(root, 'shared/constants.js'));
+  const old = { sourceColor: '#ffffff', targetColor: '#fde047', highlightColor: '#fde047', bgColor: '#0c0e14', targetLang: 'ja' };
+  const updated = mergeSettings(old);
+  for (const key of ['sourceColor', 'targetColor', 'highlightColor', 'bgColor']) {
+    assert.equal(updated[key], DEFAULT_SETTINGS[key]);
+    assert.notEqual(updated[key], old[key]);
+  }
+  assert.equal(updated.targetLang, 'ja');
+  assert.equal(updated.theme, 'auto');
+  assert.equal(mergeSettings({ ...old, targetColor: '#ff00ff' }).targetColor, '#ff00ff');
+  // Chosen after the update, the old yellow is a choice like any other
+  assert.equal(mergeSettings({ ...updated, targetColor: '#fde047' }).targetColor, '#fde047');
+  assert.deepEqual(mergeSettings(undefined), mergeSettings({}));
+  const worker = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
+  for (const key of ['sourceColor', 'targetColor', 'highlightColor', 'bgColor']) {
+    assert.ok(worker.includes(`${key}: '${DEFAULT_SETTINGS[key]}'`), `the service worker has another ${key}`);
+  }
+}
+
 // 7b. page-bridge.js passes on subtitles, and says so when YouTube refuses them
 {
   const vm = require('node:vm');
@@ -618,7 +639,7 @@ for (const url of ['https://evil.example/', 'https://www.youtube.com.evil.exampl
 assert.equal((await swPages.sendFrom('https://m.youtube.com/watch', 'DSL_GET_VOCABULARY')).ok, true);
 assert.equal((await swPages.sendFrom('chrome-extension://test/popup.html', 'DSL_GET_VOCABULARY')).ok, true);
 const pageConfig = await swPages.sendFrom('https://news.example/', 'DSL_GET_PAGE_TOOLS_CONFIG');
-assert.deepEqual(Object.keys(pageConfig.data).sort(), ['isCheckerOn', 'isHighlightOn', 'savedWords', 'targetLang', 'words'], 'no keys or tokens');
+assert.deepEqual(Object.keys(pageConfig.data).sort(), ['isCheckerOn', 'isHighlightOn', 'savedWords', 'targetLang', 'theme', 'words'], 'no keys or tokens');
 await swPages.sendFrom('https://bank.example/', 'DSL_LOOKUP_WORD', { word: 'balance', contextSentence: 'SECRET sentence' });
 assert.ok(lookupUrls.length > 0 && lookupUrls.every((url) => !url.includes('SECRET')), 'only the word leaves the page');
 

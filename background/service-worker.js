@@ -14,10 +14,11 @@ const DEFAULT_SETTINGS = {
   showTranslation: true,
   subtitleOffsetX: 0,
   subtitleOffsetY: 0,
-  sourceColor: '#ffffff',
-  targetColor: '#fde047',
-  highlightColor: '#fde047',
-  bgColor: '#0c0e14',
+  sourceColor: '#fffdf5',
+  targetColor: '#45cb7c',
+  highlightColor: '#45cb7c',
+  bgColor: '#1a1a20',
+  theme: 'auto',
   bgOpacity: 86,
   translationProvider: 'microsoft',
   aiScope: 'both',
@@ -2193,6 +2194,7 @@ async function getPageToolsConfig() {
     isCheckerOn: settings.pageCheckerEnabled,
     isHighlightOn: settings.pageHighlightEnabled,
     targetLang: settings.targetLang,
+    theme: settings.theme,
     words: vocabulary.slice(0, MAX_PAGE_WORDS).map((item) => item.word),
     // Only these count as saved: a word can be saved once per target language
     savedWords: savedWords.map((item) => item.normalized)

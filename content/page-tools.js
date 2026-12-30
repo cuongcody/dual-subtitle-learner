@@ -136,7 +136,7 @@
     layer ??= createPageLayer(LAYER_STYLES);
     layer.attachNear(anchor.element);
     cardHost?.remove();
-    cardHost = createWordCard({ onClose: closeWordCard, ...options });
+    cardHost = createWordCard({ theme: config.theme, onClose: closeWordCard, ...options });
     cardHost.className = 'word-card';
     layer.root.append(cardHost);
     layer.placeCardNear(cardHost, anchor.box);

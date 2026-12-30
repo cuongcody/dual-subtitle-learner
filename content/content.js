@@ -2,7 +2,7 @@
   if (globalThis.__DSL_CONTENT_LOADED__) return;
   globalThis.__DSL_CONTENT_LOADED__ = true;
 
-  const { DEFAULT_SETTINGS, STORAGE_KEYS, MESSAGE_TYPES } = globalThis.DSL_CONSTANTS;
+  const { DEFAULT_SETTINGS, STORAGE_KEYS, MESSAGE_TYPES, mergeSettings } = globalThis.DSL_CONSTANTS;
   const {
     normalizeSubtitleText,
     tokenizeSubtitle,
@@ -173,7 +173,7 @@
       pointer-events: auto;
       appearance: none;
       border: 1.5px solid rgba(255, 255, 255, 0.75);
-      background: rgba(12, 14, 20, 0.72);
+      background: rgba(26, 26, 32, 0.72);
       color: #ffffff;
       border-radius: 999px;
       padding: 4px 10px;
@@ -185,9 +185,9 @@
     }
 
     .dsl-mobile-pill.is-active {
-      border-color: #fde047;
-      background: #fde047;
-      color: #111827;
+      border-color: #45cb7c;
+      background: #45cb7c;
+      color: #10231a;
     }
 
     .dsl-mobile-pill[hidden] {
@@ -223,8 +223,8 @@
     .dsl-help-pill {
       appearance: none;
       border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(12, 14, 20, 0.84);
-      color: #e2e8f0;
+      background: rgba(26, 26, 32, 0.84);
+      color: #fffdf5;
       border-radius: 999px;
       width: 28px;
       height: 28px;
@@ -241,7 +241,7 @@
 
     .dsl-help-pill:hover,
     .dsl-help-pill:focus-visible {
-      border-color: rgba(165, 180, 252, 0.8);
+      border-color: rgba(127, 216, 163, 0.8);
       color: #ffffff;
       outline: none;
     }
@@ -253,10 +253,10 @@
       width: 272px;
       padding: 10px 12px;
       border-radius: 10px;
-      background: rgba(15, 23, 42, 0.96);
+      background: rgba(26, 26, 32, 0.96);
       border: 1px solid rgba(255, 255, 255, 0.16);
       box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
-      color: #f8fafc;
+      color: #fffdf5;
       font-size: 12px;
       line-height: 1.45;
       text-align: left;
@@ -287,7 +287,7 @@
       align-items: baseline;
       justify-content: space-between;
       gap: 8px;
-      color: #cbd5e1;
+      color: #bdbdc8;
       font-size: 11.5px;
     }
 
@@ -297,7 +297,7 @@
       border-radius: 5px;
       background: rgba(255, 255, 255, 0.1);
       border: 1px solid rgba(255, 255, 255, 0.16);
-      color: #fde68a;
+      color: #8fe0b0;
       font-weight: 700;
       font-size: 10.5px;
     }
@@ -305,8 +305,8 @@
     .dsl-progress-pill {
       appearance: none;
       border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(12, 14, 20, 0.84);
-      color: #f9fafb;
+      background: rgba(26, 26, 32, 0.84);
+      color: #fffdf5;
       border-radius: 999px;
       padding: 4px 10px 4px 6px;
       display: inline-flex;
@@ -322,16 +322,16 @@
 
     .dsl-progress-pill:hover,
     .dsl-progress-pill:focus-visible {
-      border-color: rgba(165, 180, 252, 0.8);
+      border-color: rgba(127, 216, 163, 0.8);
       outline: none;
     }
 
     .dsl-progress-wrap.is-done .dsl-progress-pill {
-      border-color: rgba(52, 211, 153, 0.6);
+      border-color: rgba(69, 203, 124, 0.6);
     }
 
     .dsl-progress-wrap.is-working .dsl-ring-fg {
-      stroke: #a5b4fc;
+      stroke: #7fd8a3;
     }
 
     .dsl-progress-wrap.is-paused .dsl-progress-pill {
@@ -345,10 +345,10 @@
       width: 260px;
       padding: 10px 12px;
       border-radius: 10px;
-      background: rgba(15, 23, 42, 0.96);
+      background: rgba(26, 26, 32, 0.96);
       border: 1px solid rgba(255, 255, 255, 0.16);
       box-shadow: 0 12px 30px rgba(0, 0, 0, 0.55);
-      color: #f8fafc;
+      color: #fffdf5;
       font-size: 12px;
       line-height: 1.4;
       text-align: left;
@@ -371,19 +371,19 @@
     }
 
     .dsl-tt-meta {
-      color: #fde68a;
+      color: #8fe0b0;
       font-size: 11.5px;
       margin-bottom: 6px;
     }
 
     .dsl-tt-desc {
-      color: #cbd5e1;
+      color: #bdbdc8;
       font-size: 11.5px;
       margin-bottom: 5px;
     }
 
     .dsl-tt-hint {
-      color: #a5b4fc;
+      color: #7fd8a3;
       font-size: 11px;
       font-weight: 600;
     }
@@ -403,23 +403,23 @@
 
     .dsl-ring-fg {
       fill: none;
-      stroke: #818cf8;
+      stroke: #45cb7c;
       stroke-width: 2.5;
       stroke-linecap: round;
       transition: stroke-dashoffset 0.25s ease, stroke 0.25s ease;
     }
 
     .dsl-progress-wrap.is-done .dsl-ring-fg {
-      stroke: #34d399;
+      stroke: #45cb7c;
     }
 
     .dsl-progress-label {
-      color: #e0e7ff;
+      color: #fffdf5;
       letter-spacing: 0.02em;
     }
 
     .dsl-progress-wrap.is-done .dsl-progress-label {
-      color: #6ee7b7;
+      color: #8fe0b0;
     }
 
     @media (max-width: 768px) {
@@ -459,7 +459,7 @@
     .dsl-subtitle-box {
       position: relative;
       pointer-events: auto;
-      background: var(--dsl-bg-rgba, rgba(12, 14, 20, 0.86));
+      background: var(--dsl-bg-rgba, rgba(26, 26, 32, 0.86));
       border: 1px solid var(--dsl-border-rgba, rgba(255, 255, 255, 0.14));
       border-radius: 10px;
       padding: 8px 16px 10px 24px;
@@ -495,14 +495,14 @@
 
     .dsl-drag-handle:active {
       cursor: grabbing;
-      color: #fde047;
+      color: #45cb7c;
     }
 
     .dsl-toast {
       pointer-events: none;
-      background: rgba(15, 23, 42, 0.9);
-      border: 1px solid rgba(165, 180, 252, 0.4);
-      color: #e0e7ff;
+      background: rgba(26, 26, 32, 0.9);
+      border: 1px solid rgba(127, 216, 163, 0.4);
+      color: #fffdf5;
       font-size: 12px;
       font-weight: 600;
       padding: 4px 10px;
@@ -538,7 +538,7 @@
 
     .dsl-target-line {
       margin-top: 4px;
-      color: var(--dsl-target-color, #fde047);
+      color: var(--dsl-target-color, #45cb7c);
       font-weight: 500;
       line-height: 1.38;
       text-shadow: 0 1px 3px rgba(0, 0, 0, 0.9);
@@ -554,7 +554,7 @@
     }
 
     .dsl-ai-spark {
-      color: #a5b4fc;
+      color: #7fd8a3;
       font-size: 0.8em;
       margin-right: 4px;
       vertical-align: 1px;
@@ -591,7 +591,7 @@
         overflow-y: auto;
         padding: 4px 10px 5px;
         border-radius: 8px;
-        background: rgba(10, 12, 18, 0.78);
+        background: rgba(26, 26, 32, 0.78);
       }
 
       .dsl-source-line {
@@ -765,7 +765,7 @@
       font-size: 0.52em;
       font-weight: 500;
       line-height: 1.15;
-      color: #c7d2fe;
+      color: #c9ead3;
       opacity: 0.92;
       font-family: "Segoe UI", "Arial Unicode MS", "Lucida Sans Unicode", -apple-system, BlinkMacSystemFont, sans-serif;
       margin-bottom: 1px;
@@ -783,20 +783,20 @@
     }
 
     .dsl-source-line.is-karaoke .dsl-word.is-speaking .dsl-word-ipa {
-      color: var(--dsl-highlight-color, #fde047);
+      color: var(--dsl-highlight-color, #45cb7c);
       opacity: 1;
     }
 
     .dsl-word:hover,
     .dsl-word:focus-visible {
-      background: rgba(99, 102, 241, 0.45);
+      background: rgba(22, 163, 74, 0.45);
       color: #ffffff;
       outline: none;
     }
 
     .dsl-word.is-saved {
       text-decoration: underline;
-      text-decoration-color: #34d399;
+      text-decoration-color: #45cb7c;
       text-decoration-thickness: 2px;
       text-underline-offset: 4px;
     }
@@ -813,22 +813,32 @@
 
     .dsl-source-line.is-karaoke .dsl-word.is-speaking {
       opacity: 1;
-      color: var(--dsl-highlight-color, #fde047);
-      background: var(--dsl-highlight-bg, rgba(253, 224, 71, 0.22));
+      color: var(--dsl-highlight-color, #45cb7c);
+      background: var(--dsl-highlight-bg, rgba(69, 203, 124, 0.22));
       border-radius: 5px;
     }
 
     /* Word Lookup Popover */
     .dsl-popover {
+      --c-page: #1a1a20;
+      --c-ink: #fffdf5;
+      --c-dim: #bdbdc8;
+      --c-edge: #55555f;
+      --c-soft: #33333c;
+      --c-tint: #1d3b2a;
+      --c-accent: #45cb7c;
+      --c-accent-ink: #10231a;
+      --c-alert: #ff948c;
+      color-scheme: light dark;
       position: fixed;
       z-index: 9999;
       width: min(360px, calc(100vw - 24px));
       max-height: min(70dvh, 480px);
       overflow-y: auto;
       -webkit-overflow-scrolling: touch;
-      background: rgba(17, 24, 39, 0.98);
-      color: #f9fafb;
-      border: 1px solid rgba(255, 255, 255, 0.16);
+      background: var(--c-page);
+      color: var(--c-ink);
+      border: 1px solid var(--c-edge);
       border-radius: 14px;
       box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55);
       padding: 14px 16px;
@@ -838,6 +848,25 @@
       box-sizing: border-box;
     }
 
+    @supports (color: light-dark(white, black)) {
+      .dsl-popover {
+        --c-page: light-dark(#fffdf5, #1a1a20);
+        --c-ink: light-dark(#2b2b33, #fffdf5);
+        --c-dim: light-dark(#5c5c68, #bdbdc8);
+        --c-edge: light-dark(#cfcbbd, #55555f);
+        --c-soft: light-dark(#f4f0e2, #33333c);
+        --c-tint: light-dark(#dff2e4, #1d3b2a);
+        --c-accent: light-dark(#13773a, #45cb7c);
+        --c-accent-ink: light-dark(#ffffff, #10231a);
+        --c-alert: light-dark(#c01f1f, #ff948c);
+      }
+    }
+    :host([data-theme="light"]) .dsl-popover {
+      color-scheme: light;
+    }
+    :host([data-theme="dark"]) .dsl-popover {
+      color-scheme: dark;
+    }
     .dsl-popover[hidden] {
       display: none;
     }
@@ -860,12 +889,12 @@
     .dsl-pop-word {
       font-size: 19px;
       font-weight: 700;
-      color: #ffffff;
+      color: var(--c-ink);
     }
 
     .dsl-pop-phonetic {
       font-size: 13px;
-      color: #a5b4fc;
+      color: var(--c-accent);
       font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
     }
 
@@ -875,13 +904,13 @@
     }
 
     .dsl-popover .stress-on {
-      color: #fde047;
+      color: var(--c-accent);
       font-weight: 700;
     }
 
     .dsl-popover .stress-label,
     .dsl-popover .stress-note {
-      color: #94a3b8;
+      color: var(--c-dim);
       font-size: 12px;
     }
 
@@ -894,9 +923,9 @@
 
     .dsl-icon-btn {
       appearance: none;
-      border: 1px solid rgba(255, 255, 255, 0.16);
-      background: rgba(255, 255, 255, 0.08);
-      color: #f3f4f6;
+      border: 1px solid var(--c-edge);
+      background: var(--c-soft);
+      color: var(--c-ink);
       border-radius: 8px;
       width: 28px;
       height: 28px;
@@ -909,24 +938,24 @@
     }
 
     .dsl-icon-btn:hover {
-      background: rgba(255, 255, 255, 0.18);
+      background: var(--c-soft);
     }
 
     .dsl-pop-meaning {
       font-size: 16px;
       font-weight: 600;
-      color: #fde047;
+      color: var(--c-accent);
       margin-bottom: 8px;
     }
 
     .dsl-ai-box {
-      background: rgba(99, 102, 241, 0.16);
-      border: 1px solid rgba(129, 140, 248, 0.35);
+      background: var(--c-tint);
+      border: 1px solid var(--c-edge);
       border-radius: 8px;
       padding: 8px 10px;
       margin-bottom: 10px;
       font-size: 12.5px;
-      color: #e0e7ff;
+      color: var(--c-ink);
     }
 
     .dsl-ai-badge {
@@ -937,14 +966,14 @@
       letter-spacing: 0.06em;
       padding: 1px 6px;
       border-radius: 4px;
-      background: #4f46e5;
-      color: #ffffff;
+      background: var(--c-accent);
+      color: var(--c-accent-ink);
       margin-bottom: 4px;
     }
 
     .dsl-ai-phrase {
       font-weight: 700;
-      color: #fde68a;
+      color: var(--c-accent);
       margin-bottom: 2px;
     }
 
@@ -954,15 +983,15 @@
       gap: 4px;
       margin-bottom: 10px;
       font-size: 12.5px;
-      color: #d1d5db;
+      color: var(--c-ink);
     }
 
     .dsl-pos-tag {
       display: inline-block;
       padding: 1px 6px;
       border-radius: 4px;
-      background: rgba(99, 102, 241, 0.28);
-      color: #c7d2fe;
+      background: var(--c-tint);
+      color: var(--c-accent);
       font-size: 11px;
       font-weight: 600;
       margin-right: 6px;
@@ -970,15 +999,15 @@
     }
 
     .dsl-pop-def {
-      color: #e5e7eb;
+      color: var(--c-ink);
       font-size: 12.5px;
       margin-bottom: 10px;
       padding-left: 8px;
-      border-left: 2px solid rgba(165, 180, 252, 0.5);
+      border-left: 2px solid var(--c-accent);
     }
 
     .dsl-pop-context {
-      background: rgba(255, 255, 255, 0.06);
+      background: var(--c-soft);
       border-radius: 8px;
       padding: 8px 10px;
       margin-bottom: 12px;
@@ -989,17 +1018,17 @@
       font-size: 10.5px;
       text-transform: uppercase;
       letter-spacing: 0.06em;
-      color: #9ca3af;
+      color: var(--c-dim);
       margin-bottom: 4px;
     }
 
     .dsl-pop-context-src {
-      color: #f3f4f6;
+      color: var(--c-ink);
       margin-bottom: 2px;
     }
 
     .dsl-pop-context-tr {
-      color: #fde68a;
+      color: var(--c-accent);
     }
 
     .dsl-pop-footer {
@@ -1018,25 +1047,25 @@
       font-size: 13px;
       font-weight: 600;
       cursor: pointer;
-      background: #4f46e5;
-      color: #ffffff;
+      background: var(--c-accent);
+      color: var(--c-accent-ink);
       transition: background-color 0.15s ease;
     }
 
     .dsl-save-btn:hover {
-      background: #4338ca;
+      background: var(--c-accent);
     }
 
     .dsl-save-btn.is-saved {
-      background: #059669;
+      background: var(--c-accent);
     }
 
     .dsl-save-btn.is-saved:hover {
-      background: #dc2626;
+      background: var(--c-alert);
     }
 
     .dsl-pop-status {
-      color: #9ca3af;
+      color: var(--c-dim);
       font-size: 13px;
       padding: 10px 0;
     }
@@ -1066,27 +1095,27 @@
       padding: 0 6px;
       border-radius: 6px;
       border: 1px solid rgba(255, 255, 255, 0.18);
-      background: rgba(12, 14, 20, 0.86);
-      color: #f3f4f6;
+      background: rgba(26, 26, 32, 0.86);
+      color: #fffdf5;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
     }
     .dsl-ctrl-btn:hover {
-      background: rgba(55, 65, 81, 0.95);
+      background: rgba(43, 43, 51, 0.95);
     }
     .dsl-ctrl-btn.is-active {
-      border-color: #fde047;
-      color: #fde047;
+      border-color: #45cb7c;
+      color: #45cb7c;
     }
     .dsl-ctrl-btn.is-listening {
-      border-color: #f87171;
-      color: #f87171;
+      border-color: #ff948c;
+      color: #ff948c;
       animation: dsl-pulse 1s ease-in-out infinite;
     }
     .dsl-word.is-speaking-target {
-      background: rgba(248, 113, 113, 0.28);
-      outline: 1.5px solid #f87171;
+      background: rgba(255, 148, 140, 0.28);
+      outline: 1.5px solid #ff948c;
       border-radius: 6px;
       color: #fecaca;
     }
@@ -1118,7 +1147,7 @@
       border-radius: 999px;
     }
     .dsl-score-badge.is-good {
-      background: #059669;
+      background: #13773a;
       color: #fff;
     }
     .dsl-score-badge.is-ok {
@@ -1130,24 +1159,24 @@
       color: #fff;
     }
     .dsl-score-word.is-hit {
-      color: #34d399;
+      color: #45cb7c;
     }
     .dsl-score-word.is-miss {
-      color: #f87171;
+      color: #ff948c;
       text-decoration: underline wavy;
     }
     .dsl-score-heard {
       margin-top: 4px;
-      color: #9ca3af;
+      color: #bdbdc8;
       font-size: 12px;
     }
     .dsl-grammar-btn {
       appearance: none;
       margin-top: 8px;
       width: 100%;
-      border: 1px solid rgba(129, 140, 248, 0.45);
-      background: rgba(99, 102, 241, 0.14);
-      color: #e0e7ff;
+      border: 1px solid var(--c-edge);
+      background: var(--c-tint);
+      color: var(--c-ink);
       border-radius: 8px;
       padding: 6px 10px;
       font-size: 12.5px;
@@ -1155,7 +1184,7 @@
       cursor: pointer;
     }
     .dsl-grammar-btn:hover {
-      background: rgba(99, 102, 241, 0.28);
+      background: var(--c-tint);
     }
     .dsl-grammar-btn:disabled {
       opacity: 0.6;
@@ -1171,10 +1200,16 @@
     }
     .dsl-grammar-error {
       margin-top: 6px;
-      color: #fca5a5;
+      color: var(--c-alert);
       font-size: 12px;
     }
   `;
+
+  /** The word card follows it. Subtitles stay on their dark box, which is readable on any video. */
+  function applyTheme() {
+    const host = state.shadowRoot?.host;
+    if (host) host.dataset.theme = state.settings.theme;
+  }
 
   function getCurrentVideoId() {
     try {
@@ -1241,7 +1276,7 @@
         STORAGE_KEYS.SYNC_AUTH
       ]);
       state.isSignedIn = Boolean(data[STORAGE_KEYS.SYNC_AUTH]?.token);
-      state.settings = { ...DEFAULT_SETTINGS, ...(data[STORAGE_KEYS.SETTINGS] || {}) };
+      state.settings = mergeSettings(data[STORAGE_KEYS.SETTINGS]);
       const vocab = Array.isArray(data[STORAGE_KEYS.VOCABULARY]) ? data[STORAGE_KEYS.VOCABULARY] : [];
       state.savedWords = new Set(vocab.map((v) => v.normalized || String(v.word || '').toLowerCase()));
 
@@ -1590,6 +1625,7 @@
 
     state.hostEl = host;
     state.shadowRoot = shadow;
+    applyTheme();
     state.mobilePillBtn = mobilePill;
     state.helpEl = helpWrap;
     state.progressEl = progressWrap;
@@ -1635,10 +1671,10 @@
 
   function applySubtitleAppearance() {
     if (!state.overlayRoot) return;
-    const srcColor = state.settings.sourceColor || '#ffffff';
-    const tgtColor = state.settings.targetColor || '#fde047';
-    const hiColor = state.settings.highlightColor || '#fde047';
-    const bgHex = state.settings.bgColor || '#0c0e14';
+    const srcColor = state.settings.sourceColor || DEFAULT_SETTINGS.sourceColor;
+    const tgtColor = state.settings.targetColor || DEFAULT_SETTINGS.targetColor;
+    const hiColor = state.settings.highlightColor || DEFAULT_SETTINGS.highlightColor;
+    const bgHex = state.settings.bgColor || DEFAULT_SETTINGS.bgColor;
     const opacityPct = Math.max(0, Math.min(100, Number(state.settings.bgOpacity ?? 86)));
     const alpha = +(opacityPct / 100).toFixed(2);
 
@@ -4093,10 +4129,8 @@
       const prevScope = state.settings.aiScope;
       const prevShowPhonetics = state.settings.showPhonetics;
       const prevPhoneticStyle = state.settings.phoneticStyle;
-      state.settings = {
-        ...DEFAULT_SETTINGS,
-        ...changes[STORAGE_KEYS.SETTINGS].newValue
-      };
+      state.settings = mergeSettings(changes[STORAGE_KEYS.SETTINGS].newValue);
+      applyTheme();
       if (
         (prevShowPhonetics !== state.settings.showPhonetics ||
           prevPhoneticStyle !== state.settings.phoneticStyle ||

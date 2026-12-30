@@ -15,10 +15,12 @@
     showTranslation: true,
     subtitleOffsetX: 0,
     subtitleOffsetY: 0,
-    sourceColor: '#ffffff',
-    targetColor: '#fde047',
-    highlightColor: '#fde047',
-    bgColor: '#0c0e14',
+    sourceColor: '#fffdf5',
+    targetColor: '#45cb7c',
+    highlightColor: '#45cb7c',
+    bgColor: '#1a1a20',
+    colorsVersion: 2, // colours saved without this may be old defaults
+    theme: 'auto', // 'auto' (follows the device) | 'light' | 'dark'
     bgOpacity: 86,
     translationProvider: 'microsoft', // 'microsoft' | 'free' | 'chrome_ai' | 'vps_claude' | 'vps_gemini' | 'gemini' | 'claude'
     aiScope: 'both', // 'both' | 'lookup_only'
@@ -33,6 +35,23 @@
     pageCheckerEnabled: false,
     pageHighlightEnabled: false
   };
+
+  const OLD_DEFAULT_COLORS = {
+    sourceColor: '#ffffff',
+    targetColor: '#fde047',
+    highlightColor: '#fde047',
+    bgColor: '#0c0e14'
+  };
+
+  /** Saved settings on top of the defaults. All settings are saved together, so old default colours look like chosen ones. */
+  function mergeSettings(saved) {
+    const settings = { ...DEFAULT_SETTINGS, ...(saved || {}) };
+    if (saved?.colorsVersion === DEFAULT_SETTINGS.colorsVersion) return settings;
+    for (const [key, oldColor] of Object.entries(OLD_DEFAULT_COLORS)) {
+      if (String(settings[key]).toLowerCase() === oldColor) settings[key] = DEFAULT_SETTINGS[key];
+    }
+    return { ...settings, colorsVersion: DEFAULT_SETTINGS.colorsVersion };
+  }
 
   const TRANSLATION_PROVIDER_GROUPS = [
     {
@@ -178,7 +197,8 @@
     TARGET_LANGUAGES,
     SOURCE_LANGUAGES,
     STORAGE_KEYS,
-    MESSAGE_TYPES
+    MESSAGE_TYPES,
+    mergeSettings
   };
 
   if (typeof globalThis !== 'undefined') {

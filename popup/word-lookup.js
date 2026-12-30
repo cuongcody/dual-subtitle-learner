@@ -43,7 +43,7 @@
       };
       const showCard = (options) => {
         const onSpeak = () => host.speakWord(word, options.info?.audioUrl);
-        slot.replaceChildren(createWordCard({ word, onSpeak, onClose, ...options }));
+        slot.replaceChildren(createWordCard({ word, theme: host.getSettings().theme, onSpeak, onClose, ...options }));
       };
 
       showCard({ status: 'Looking up…' });

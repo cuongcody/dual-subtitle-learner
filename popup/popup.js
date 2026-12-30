@@ -2,6 +2,7 @@
   const {
     PAGE_TOOLS_ORIGINS,
     DEFAULT_SETTINGS,
+    mergeSettings,
     TRANSLATION_PROVIDER_GROUPS,
     AI_SCOPES,
     PHONETIC_STYLES,
@@ -70,6 +71,7 @@
     btnTestClaude: document.getElementById('btn-test-claude'),
     claudeTestStatus: document.getElementById('claude-test-status'),
     fontSize: document.getElementById('font-size'),
+    theme: document.getElementById('theme'),
     colorSource: document.getElementById('color-source'),
     colorTarget: document.getElementById('color-target'),
     colorHighlight: document.getElementById('color-highlight'),
@@ -237,10 +239,12 @@
     els.claudeCustomModel.value = state.settings.claudeCustomModel || '';
     els.claudeApiKey.value = state.settings.claudeApiKey || '';
     els.fontSize.value = state.settings.fontSize || 'medium';
-    els.colorSource.value = state.settings.sourceColor || '#ffffff';
-    els.colorTarget.value = state.settings.targetColor || '#fde047';
-    els.colorHighlight.value = state.settings.highlightColor || '#fde047';
-    els.colorBg.value = state.settings.bgColor || '#0c0e14';
+    els.theme.value = state.settings.theme;
+    document.documentElement.dataset.theme = state.settings.theme;
+    els.colorSource.value = state.settings.sourceColor || DEFAULT_SETTINGS.sourceColor;
+    els.colorTarget.value = state.settings.targetColor || DEFAULT_SETTINGS.targetColor;
+    els.colorHighlight.value = state.settings.highlightColor || DEFAULT_SETTINGS.highlightColor;
+    els.colorBg.value = state.settings.bgColor || DEFAULT_SETTINGS.bgColor;
     const op = Number(state.settings.bgOpacity ?? 86);
     els.bgOpacity.value = String(op);
     els.bgOpacityVal.textContent = `${op}%`;
@@ -1003,6 +1007,10 @@
         els.btnTestClaude
       );
     });
+    els.theme.addEventListener('change', () => {
+      document.documentElement.dataset.theme = els.theme.value;
+      saveSettings({ theme: els.theme.value });
+    });
     els.fontSize.addEventListener('change', () =>
       saveSettings({ fontSize: els.fontSize.value })
     );
@@ -1177,7 +1185,7 @@
         STORAGE_KEYS.POPUP_TAB,
         STORAGE_KEYS.SYNC_AUTH
       ]);
-      state.settings = { ...DEFAULT_SETTINGS, ...(data[STORAGE_KEYS.SETTINGS] || {}) };
+      state.settings = mergeSettings(data[STORAGE_KEYS.SETTINGS]);
       state.vocabulary = Array.isArray(data[STORAGE_KEYS.VOCABULARY])
         ? data[STORAGE_KEYS.VOCABULARY]
         : [];

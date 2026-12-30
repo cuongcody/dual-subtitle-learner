@@ -47,9 +47,9 @@
 }
 
 .ytp-button.dsl-player-btn.is-active .dsl-player-btn-badge {
-  border-color: #fde047;
-  color: #111827;
-  background: #fde047;
+  border-color: #45cb7c;
+  color: #10231a;
+  background: #45cb7c;
 }
 
 /* Phone (m.youtube.com) — panel under the video. It is a sibling of #player-container-id, not a
