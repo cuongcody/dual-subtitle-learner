@@ -51,6 +51,7 @@
   // chrome.storage.local caps at 10 MB; leave headroom so vocabulary and settings writes never hit quota
   const MAX_VIDEO_CACHE_BYTES = 4 * 1024 * 1024;
   const PREFETCH_WINDOW_SIZE = 15;
+  const NOTICE_MS = 8000;
   const PERSIST_INTERVAL_MS = 1500;
   const FREE_DEBOUNCE_MS = 100;
   const AI_DEBOUNCE_MS = 320;
@@ -119,6 +120,9 @@
     sessionAiFallback: false,
     sessionAiFallbackReason: '',
     loadedVideoCacheKey: '',
+    isReady: false, // settings are loaded
+    refusedVideoId: '', // YouTube would not give this video's subtitles
+    noticeRetryTimer: null,
     syncedTranscriptBuckets: new Map(), // storage key -> how much of it the server already has
     persistCacheTimer: null,
     lastRenderedSourceText: '',
@@ -444,7 +448,11 @@
       bottom: 26px;
     }
 
-    .dsl-stage.is-empty {
+    .dsl-stage.is-empty:not(.has-notice) {
+      display: none;
+    }
+
+    .dsl-stage.is-empty .dsl-subtitle-box {
       display: none;
     }
 
@@ -647,7 +655,7 @@
       padding: 42px 10px 10px;
     }
 
-    :host(.is-phone-panel) .dsl-stage.is-empty {
+    :host(.is-phone-panel) .dsl-stage.is-empty:not(.has-notice) {
       display: none;
     }
 
@@ -681,6 +689,12 @@
 
     :host(.is-phone-panel) .dsl-toast.is-visible {
       transform: translate(-50%, 0);
+    }
+
+    :host(.is-phone-panel) .dsl-stage.has-notice .dsl-toast {
+      position: static;
+      transform: none;
+      white-space: normal;
     }
 
     :host(.is-phone-panel) .dsl-stage[data-size="small"] .dsl-source-line { font-size: 15px; }
@@ -1831,14 +1845,34 @@
     handleEl.addEventListener('pointercancel', finishDrag);
   }
 
-  function showToast(message) {
+  function showToast(message, durationMs = 1500) {
     if (!state.toastEl) return;
     state.toastEl.textContent = message;
     state.toastEl.classList.add('is-visible');
     clearTimeout(state.toastTimer);
-    state.toastTimer = setTimeout(() => {
-      state.toastEl?.classList.remove('is-visible');
-    }, 1500);
+    state.toastTimer = setTimeout(hideToast, durationMs);
+  }
+
+  function hideToast() {
+    state.toastEl?.classList.remove('is-visible');
+    state.overlayRoot?.classList.remove('has-notice');
+  }
+
+  /** A longer message that is also shown while there are no subtitles. */
+  function showNotice(message) {
+    clearTimeout(state.noticeRetryTimer);
+    if (!state.toastEl?.isConnected) {
+      // YouTube can refuse before its player is on the page
+      state.noticeRetryTimer = setTimeout(() => showNotice(message), 500);
+      return;
+    }
+    state.overlayRoot.classList.add('has-notice');
+    showToast(message, NOTICE_MS);
+  }
+
+  function clearNotice() {
+    clearTimeout(state.noticeRetryTimer);
+    if (state.overlayRoot?.classList.contains('has-notice')) hideToast();
   }
 
   function handlePhraseSelection(sourceLineEl) {
@@ -2172,6 +2206,13 @@
     return p === 'free' || p === 'chrome_ai' ? p : 'microsoft';
   }
 
+  /** For showing who translated a saved video. 'free' has always meant Google Translate in the settings. */
+  function getEngineName(stage) {
+    const provider = stage === 'ai' ? state.settings.translationProvider || '' : getActiveFreeProvider();
+    const names = { free: 'google', vps_claude: 'claude', vps_gemini: 'gemini' };
+    return names[provider] || provider;
+  }
+
   function getCacheKey(text, stage = 'free') {
     const provider = stage === 'ai' ? state.settings.translationProvider || 'free' : getActiveFreeProvider();
     return `${provider}|${state.settings.sourceLang}|${state.settings.targetLang}|${text}`;
@@ -2329,6 +2370,7 @@
           sourceLang: state.settings.sourceLang || 'auto',
           targetLang: state.settings.targetLang || 'vi',
           providerStage: stage,
+          engine: getEngineName(stage),
           videoTitle: getCurrentVideoTitle(),
           cues: compactCues,
           translations: map
@@ -2808,15 +2850,77 @@
     return true;
   }
 
+  function isForVideo(url, videoId) {
+    return !url || !url.includes('v=') || url.includes(`v=${videoId}`);
+  }
+
   async function handleCapturedTimedText(url, body) {
     const currentVid = getCurrentVideoId();
-    if (!currentVid) return;
-    if (url && url.includes('v=') && !url.includes(`v=${currentVid}`)) return;
+    if (!currentVid || !isForVideo(url, currentVid)) return;
 
     const cues = parseYouTubeTimedText(body);
     if (cues.length < 2) return;
 
-    state.timelineVideoId = currentVid;
+    state.refusedVideoId = '';
+    clearNotice();
+    await useTimeline(currentVid, cues);
+  }
+
+  /** YouTube sometimes limits subtitles (429). The copy saved from an earlier visit still works then. */
+  async function handleRefusedTimedText(url, status) {
+    const currentVid = getCurrentVideoId();
+    if (!currentVid || !isForVideo(url, currentVid) || state.refusedVideoId === currentVid) return;
+    // Before the settings are known the language could be wrong. The bridge repeats this once they are
+    if (!state.isReady || !state.settings.enabled || hasTimelineFor(currentVid)) return;
+    state.refusedVideoId = currentVid;
+
+    const cues = await loadSavedCues(currentVid);
+    // The user may have moved on, or YouTube may have answered after all
+    if (state.refusedVideoId !== currentVid || getCurrentVideoId() !== currentVid) return;
+
+    const reason = status === 429 ? 'YouTube is limiting subtitles right now' : 'YouTube could not load the subtitles';
+    if (cues.length) {
+      showNotice(`${reason}. Showing your saved copy.`);
+      await useTimeline(currentVid, cues);
+    } else {
+      showNotice(`${reason}. Try again later.`);
+    }
+  }
+
+  function hasTimelineFor(videoId) {
+    return state.timelineVideoId === videoId && state.timelineCues.length > 0;
+  }
+
+  /** Lines with their times are saved on the sync server only, so this needs an account. */
+  async function loadSavedCues(videoId) {
+    const stages = isFullAiMode() ? ['ai', 'free'] : ['free', 'ai'];
+    for (const stage of stages) {
+      const res = await sendMessage(MESSAGE_TYPES.SYNC_PULL_TRANSCRIPT, {
+        videoId,
+        targetLang: state.settings.targetLang || 'vi',
+        stage
+      });
+      const cues = Array.isArray(res?.data?.cues) ? res.data.cues : [];
+      if (cues.length >= 2) {
+        keepSavedTranslations(res.data.translations, stage);
+        return cues.map((cue, id) => ({ ...cue, id, wordTimings: null }));
+      }
+    }
+    return [];
+  }
+
+  /** Also as free ones: whichever engine is on now, a saved AI line is better than translating it again. */
+  function keepSavedTranslations(translations, stage) {
+    for (const [srcText, translatedText] of Object.entries(translations || {})) {
+      if (!srcText || !translatedText) continue;
+      setCache(getCacheKey(srcText, stage), translatedText);
+      const freeKey = getCacheKey(srcText, 'free');
+      if (!state.translationCache.has(freeKey)) setCache(freeKey, translatedText);
+    }
+  }
+
+  async function useTimeline(videoId, cues) {
+    state.timelineVideoId = videoId;
     state.timelineCues = cues;
     setLoopCue(null);
     state.activeTimelineIndex = -1;
@@ -2827,7 +2931,7 @@
     state.loadedVideoCacheKey = '';
 
     // Hydrate previously translated cues for this video from chrome.storage.local (0 API calls!)
-    await hydrateVideoTranslationCache(currentVid);
+    await hydrateVideoTranslationCache(videoId);
 
     updateTranslationProgressUI();
     triggerPrefetchAroundCurrentTime();
@@ -3969,6 +4073,8 @@
     const data = event.data;
     if (data?.source === 'DSL_PAGE_BRIDGE' && data?.type === 'TIMEDTEXT') {
       handleCapturedTimedText(data.url, data.body);
+    } else if (data?.source === 'DSL_PAGE_BRIDGE' && data?.type === 'TIMEDTEXT_REFUSED') {
+      handleRefusedTimedText(data.url, data.status);
     }
   });
 
@@ -4075,13 +4181,21 @@
     state.sessionAiFallback = false;
     state.sessionAiFallbackReason = '';
     state.loadedVideoCacheKey = '';
+    state.refusedVideoId = '';
+    clearNotice();
     updateTranslationProgressUI();
+    // Otherwise the last line stays until this video has one of its own
+    scheduleRender();
     setTimeout(findAndAttachPlayer, 300);
   });
 
   async function init() {
     await loadInitialState();
     findAndAttachPlayer();
+    state.isReady = true;
+    if (!hasTimelineFor(getCurrentVideoId())) {
+      window.postMessage({ source: 'DSL_CONTENT', type: 'READY' }, '*');
+    }
 
     // Lightweight 70ms timeline & karaoke word-highlight sync (<0.02ms/tick)
     state.captionPollTimer = setInterval(() => {

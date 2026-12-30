@@ -168,6 +168,62 @@ const parsedXml = textUtils.parseYouTubeTimedText(xmlSample);
 assert.equal(parsedXml.length, 1);
 assert.equal(parsedXml[0].text, "It's & working");
 
+// 7b. page-bridge.js passes on subtitles, and says so when YouTube refuses them
+{
+  const vm = require('node:vm');
+  const posted = [];
+  const listeners = { message: [] };
+  let reply = { status: 200, text: '' };
+  class FakeXhr {
+    addEventListener(_, handler) { this.onload = handler; }
+    open() {}
+    send() {
+      Object.assign(this, { status: reply.status, responseText: reply.text, responseURL: '' });
+      this.onload?.call(this);
+    }
+  }
+  const page = {
+    postMessage: (message) => posted.push(message),
+    addEventListener: (type, handler) => listeners[type].push(handler),
+    fetch: async (url) => new Response(reply.text, { status: reply.status, headers: { 'x-url': String(url) } })
+  };
+  page.window = page;
+  vm.runInNewContext(fs.readFileSync(path.join(root, 'content/page-bridge.js'), 'utf8'), {
+    window: page,
+    XMLHttpRequest: FakeXhr
+  });
+  const url = 'https://www.youtube.com/api/timedtext?v=abc';
+  const ask = (target = url) => {
+    const xhr = new FakeXhr();
+    xhr.open('GET', target);
+    xhr.send();
+  };
+
+  reply = { status: 429, text: '' };
+  ask();
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].type, 'TIMEDTEXT_REFUSED');
+  assert.equal(posted[0].status, 429);
+  assert.equal(posted[0].url, url);
+
+  // The content script starts later than YouTube's player, so it asks for what it missed
+  listeners.message.forEach((handler) => handler({ source: page, data: { source: 'DSL_CONTENT', type: 'READY' } }));
+  assert.equal(posted.length, 2);
+  assert.equal(posted[1].type, 'TIMEDTEXT_REFUSED');
+
+  reply = { status: 200, text: json3Sample };
+  ask();
+  assert.equal(posted[2].type, 'TIMEDTEXT');
+  assert.equal(posted[2].body, json3Sample);
+
+  reply = { status: 429, text: '' };
+  await page.fetch(url);
+  assert.equal(posted[3].type, 'TIMEDTEXT_REFUSED');
+
+  ask('https://www.youtube.com/youtubei/v1/next');
+  assert.equal(posted.length, 4, 'other failed requests are none of our business');
+}
+
 // 8. Unit test Cloze sentence, Anki TSV & SRS scheduler
 assert.equal(
   textUtils.makeClozeSentence('She stayed resilient in tough times.', 'resilient'),

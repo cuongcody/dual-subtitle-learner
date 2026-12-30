@@ -2,22 +2,32 @@
   if (window.__DSL_PAGE_BRIDGE_LOADED__) return;
   window.__DSL_PAGE_BRIDGE_LOADED__ = true;
 
+  // Kept for the content script, which starts later than YouTube's player
+  let lastMessage = null;
+
   function isTimedTextUrl(url) {
     return typeof url === 'string' && url.includes('/api/timedtext');
   }
 
+  function post(message) {
+    lastMessage = { source: 'DSL_PAGE_BRIDGE', ...message };
+    window.postMessage(lastMessage, '*');
+  }
+
   function postTrack(url, body) {
     if (!body || body.length < 20) return;
-    window.postMessage(
-      {
-        source: 'DSL_PAGE_BRIDGE',
-        type: 'TIMEDTEXT',
-        url,
-        body
-      },
-      '*'
-    );
+    post({ type: 'TIMEDTEXT', url, body });
   }
+
+  // For example 429, when YouTube limits how many subtitles this network may load
+  function postRefusal(url, status) {
+    post({ type: 'TIMEDTEXT_REFUSED', url, status });
+  }
+
+  window.addEventListener('message', (event) => {
+    const isReady = event.source === window && event.data?.source === 'DSL_CONTENT' && event.data?.type === 'READY';
+    if (isReady && lastMessage) window.postMessage(lastMessage, '*');
+  });
 
   // Passively observe fetch() responses for YouTube's /api/timedtext
   const origFetch = window.fetch;
@@ -32,6 +42,8 @@
             .text()
             .then((text) => postTrack(reqUrl, text))
             .catch(() => {});
+        } else if (isTimedTextUrl(reqUrl) && response.status >= 400) {
+          postRefusal(reqUrl, response.status);
         }
       } catch {
         // Never interfere with YouTube's own fetch
@@ -55,8 +67,11 @@
         'load',
         function () {
           try {
+            const url = this.responseURL || this.__dslUrl;
             if (this.status >= 200 && this.status < 300 && typeof this.responseText === 'string') {
-              postTrack(this.responseURL || this.__dslUrl, this.responseText);
+              postTrack(url, this.responseText);
+            } else if (this.status >= 400) {
+              postRefusal(url, this.status);
             }
           } catch {
             // Ignore
