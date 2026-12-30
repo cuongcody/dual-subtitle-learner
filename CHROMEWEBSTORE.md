@@ -125,6 +125,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 2.8.1 | 2026-12-30 | Shows "Loading subtitles" when you change to another video. A fixed ID for the GitHub version, so its settings stay when you update. | Draft |
 | 2.8.0 | 2026-12-30 | Says why AI did not translate and tries it again. Drag over words to look up a phrase; saved phrases are underlined. With an account, a log of problems for the server's Logs page. Privacy policy updated. | Draft |
 | 2.7.0 | 2026-12-30 | New colors from the Watchword icon, and a light and a dark theme that follow your device or your choice. | Draft |
 | 2.6.1 | 2026-12-30 | When YouTube limits subtitles, your saved copy is shown, or a message says why there are none. Saved videos remember who translated them. | Draft |
