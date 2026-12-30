@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
@@ -19,6 +20,12 @@ assert.ok(
 );
 assert.ok(manifest.background?.service_worker, 'background.service_worker is required');
 assert.ok(manifest.action?.default_popup, 'action.default_popup is required');
+
+// Chrome keeps settings by this ID. Without the key it comes from the folder, and every new folder starts empty
+const extensionId = [...createHash('sha256').update(Buffer.from(manifest.key, 'base64')).digest('hex').slice(0, 32)]
+  .map((digit) => String.fromCharCode(97 + parseInt(digit, 16)))
+  .join('');
+assert.equal(extensionId, 'pnelmdipjkjnbipmlbdeghlohdlhdekb', 'the ID must never change, or people lose their settings');
 
 // 2. Verify all referenced files exist
 const referencedFiles = [
@@ -965,5 +972,181 @@ assert.deepEqual(
   ['a', 'c', 'a'],
   'answered, removed and no longer due cards go; finished ones and those rated Again stay'
 );
+
+// 23. Going to another video: its subtitles are never lost, and the page says that they are loading
+class FakeElement {
+  constructor(tag = 'div') {
+    Object.assign(this, { tag, children: [], dataset: {}, attributes: {}, hidden: false, isConnected: true, text: '', found: {} });
+    const classes = new Set();
+    this.classes = classes;
+    this.classList = {
+      add: (...names) => names.forEach((name) => classes.add(name)),
+      remove: (...names) => names.forEach((name) => classes.delete(name)),
+      contains: (name) => classes.has(name),
+      toggle: (name, isOn = !classes.has(name)) => (isOn ? classes.add(name) : classes.delete(name))
+    };
+    this.style = { setProperty() {}, removeProperty() {} };
+  }
+  set className(names) { this.classes.clear(); names.split(' ').forEach((name) => this.classes.add(name)); }
+  set textContent(text) { this.text = String(text); }
+  get textContent() { return this.text || this.children.map((child) => child.textContent ?? '').join(''); }
+  setAttribute(name, value) {
+    this.attributes[name] = value;
+    if (name === 'class') this.className = value;
+  }
+  getAttribute(name) { return this.attributes[name] ?? null; }
+  removeAttribute(name) { delete this.attributes[name]; }
+  append(...nodes) { nodes.forEach((node) => this.appendChild(node)); }
+  prepend(...nodes) { this.children.unshift(...nodes); }
+  appendChild(node) { this.children.push(node); node.parentElement = this; return node; }
+  replaceChildren(...nodes) { this.text = ''; this.children = nodes; }
+  attachShadow() { this.shadow = new FakeElement(); this.shadow.host = this; return this.shadow; }
+  querySelector(selector) { return this.found[selector] ?? null; }
+  querySelectorAll() { return []; }
+  addEventListener() {}
+  removeEventListener() {}
+  remove() {}
+  findByClass(name) {
+    if (this.classes.has(name)) return this;
+    for (const child of [...this.children, ...(this.shadow ? [this.shadow] : [])]) {
+      const match = child.findByClass?.(name);
+      if (match) return match;
+    }
+    return null;
+  }
+}
+
+async function openWatchPage() {
+  const listeners = {};
+  const posted = [];
+  const intervals = [];
+  const batches = [];
+  const video = new FakeElement('video');
+  Object.assign(video, { currentTime: 0, paused: false, playbackRate: 1 });
+  const ccButton = new FakeElement('button');
+  ccButton.setAttribute('aria-pressed', 'true');
+  const player = new FakeElement();
+  player.found = { video, '.ytp-subtitles-button': ccButton };
+  const page = {
+    location: { href: 'https://www.youtube.com/watch?v=first', hostname: 'www.youtube.com' },
+    matchMedia: () => ({ matches: false, addEventListener() {} }),
+    addEventListener: (type, handler) => (listeners[type] ??= []).push(handler),
+    removeEventListener() {},
+    postMessage: (message) => posted.push(message)
+  };
+  const context = {
+    ...page,
+    document: {
+      title: 'Talk - YouTube',
+      documentElement: new FakeElement(),
+      body: new FakeElement(),
+      createElement: (tag) => new FakeElement(tag),
+      createElementNS: (_, tag) => new FakeElement(tag),
+      createDocumentFragment: () => new FakeElement(),
+      createTextNode: (text) => ({ textContent: text }),
+      querySelector: (selector) => (selector.startsWith('#movie_player') ? player : null),
+      addEventListener() {}
+    },
+    chrome: {
+      storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener() {} } },
+      runtime: {
+        getURL: () => 'chrome-extension://test/',
+        // Translations never arrive: the previous video is still being translated when the learner moves on
+        sendMessage: ({ type, payload }) => {
+          if (type === 'DSL_TRANSLATE_BATCH') batches.push(payload.cues[0].text);
+          return type === 'DSL_TRANSLATE_BATCH' ? new Promise(() => {}) : Promise.resolve({ ok: false });
+        }
+      }
+    },
+    MutationObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: () => 0,
+    setInterval: (tick, ms) => intervals.push({ tick, ms }),
+    clearInterval: (id) => { if (intervals[id - 1]) intervals[id - 1].tick = () => {}; },
+    setTimeout: (callback, ms) => setTimeout(callback, Math.min(ms, 1)),
+    clearTimeout, console, URL, TextEncoder
+  };
+  context.window = context;
+  context.globalThis = context;
+  vm.createContext(context);
+  for (const file of manifest.content_scripts.find(({ js }) => js.includes('content/content.js')).js) {
+    vm.runInContext(fs.readFileSync(path.join(root, file), 'utf8'), context);
+  }
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 15));
+  await settle();
+  const progress = player.findByClass('dsl-progress-wrap');
+  return {
+    player, posted, batches, progress, video, ccButton, settle,
+    label: () => (progress.hidden ? '' : progress.findByClass('dsl-progress-label').textContent),
+    wait: (ms) => {
+      for (const interval of intervals) for (let passed = 0; passed < ms; passed += interval.ms) interval.tick();
+    },
+    changeUrl: (id) => (context.location.href = `https://www.youtube.com/watch?v=${id}`),
+    finishNavigation: () => listeners['yt-navigate-finish'].forEach((handler) => handler()),
+    receive: async (message) => {
+      listeners.message.forEach((handler) => handler({ source: vm.runInContext('window', context), data: { source: 'DSL_PAGE_BRIDGE', ...message } }));
+      await settle();
+    }
+  };
+}
+
+{
+  const createTrack = (id, line) => ({
+    type: 'TIMEDTEXT',
+    url: `https://www.youtube.com/api/timedtext?v=${id}`,
+    body: JSON.stringify({
+      events: [0, 1, 2].map((n) => ({ tStartMs: n * 3000, dDurationMs: 2900, segs: [{ utf8: `${line} ${n}` }] }))
+    })
+  });
+
+  const page = await openWatchPage();
+  page.wait(500);
+  assert.equal(page.label(), 'Loading subtitles', 'the first video says that it is loading');
+  await page.receive(createTrack('first', 'Old line'));
+  assert.equal(page.label(), '0%');
+
+  // YouTube often sends the new subtitles before it says that the page has changed
+  page.changeUrl('second');
+  await page.receive(createTrack('second', 'New line'));
+  page.finishNavigation();
+  await page.settle();
+  page.wait(500);
+  assert.equal(page.label(), '0%', 'subtitles that came early are kept');
+  assert.ok(page.batches.some((text) => text.startsWith('New line')), 'the new video does not wait for the translations of the old one');
+
+  // They come even before the address has changed: the page bridge still has them
+  page.posted.length = 0;
+  page.changeUrl('third');
+  page.finishNavigation();
+  assert.equal(page.label(), 'Loading subtitles', 'the sign is there at once, not the old percentage');
+  assert.ok(page.progress.classList.contains('is-loading'));
+  assert.deepEqual(page.posted.map(({ type }) => type), ['READY']);
+  await page.receive(createTrack('second', 'New line'));
+  assert.equal(page.label(), 'Loading subtitles', 'subtitles of another video do not count');
+  await page.receive(createTrack('third', 'Third line'));
+  assert.equal(page.label(), '0%');
+  assert.ok(!page.progress.classList.contains('is-loading'));
+
+  // Nothing is loading while captions are off, during an advert, or when YouTube refused
+  page.changeUrl('fourth');
+  page.finishNavigation();
+  page.ccButton.setAttribute('aria-pressed', 'false');
+  page.wait(60_000);
+  assert.equal(page.label(), '');
+  page.ccButton.setAttribute('aria-pressed', 'true');
+  page.player.classList.add('ad-showing');
+  page.wait(60_000);
+  assert.equal(page.label(), '');
+  page.player.classList.remove('ad-showing');
+  page.wait(500);
+  assert.equal(page.label(), 'Loading subtitles', 'time without captions is not counted');
+  page.wait(60_000);
+  assert.equal(page.label(), '', 'a live stream has no list of subtitles, so the sign goes away');
+
+  page.changeUrl('fifth');
+  page.finishNavigation();
+  await page.receive({ type: 'TIMEDTEXT_REFUSED', url: 'https://www.youtube.com/api/timedtext?v=fifth', status: 429 });
+  page.wait(500);
+  assert.equal(page.label(), '', 'refused subtitles are not loading any more');
+}
 
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');

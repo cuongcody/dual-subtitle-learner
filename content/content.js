@@ -59,6 +59,9 @@
   const FIRST_AI_RETRY_MS = 60_000;
   const LONGEST_AI_RETRY_MS = 10 * 60_000;
   const PERSIST_INTERVAL_MS = 1500;
+  const LOADING_CHECK_MS = 500;
+  // A live stream never sends a list of its subtitles, so the loading sign must end
+  const LONGEST_LOADING_MS = 20_000;
   const FREE_DEBOUNCE_MS = 100;
   const AI_DEBOUNCE_MS = 320;
 
@@ -124,7 +127,9 @@
     activeTimelineIndex: -1,
     prefetchedWindows: new Set(),
     prefetchGeneration: 0,
-    prefetchRunning: false,
+    prefetchRunGeneration: -1, // the generation whose translations are on their way
+    loadingMsLeft: 0, // how long to go on saying that the subtitles are loading
+    loadingTimer: null,
     prefetchPausedByUser: false,
     sessionAiFallback: false,
     sessionAiFallbackReason: '',
@@ -344,6 +349,25 @@
 
     .dsl-progress-wrap.is-working .dsl-ring-fg {
       stroke: #7fd8a3;
+    }
+
+    .dsl-progress-wrap.is-loading .dsl-ring-svg {
+      animation: dsl-spin 1s linear infinite;
+    }
+
+    .dsl-progress-wrap.is-loading .dsl-progress-pill {
+      cursor: default;
+    }
+
+    @keyframes dsl-spin {
+      from { transform: rotate(-90deg); }
+      to { transform: rotate(270deg); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .dsl-progress-wrap.is-loading .dsl-ring-svg {
+        animation-duration: 4s;
+      }
     }
 
     .dsl-progress-wrap.is-paused .dsl-progress-pill {
@@ -1291,6 +1315,7 @@
       clearInterval(state.captionPollTimer);
       state.captionPollTimer = null;
     }
+    stopLoadingSubtitles();
     if (state.playerEl) {
       state.playerEl.classList.remove('dsl-hide-native');
     }
@@ -1643,6 +1668,7 @@
     progressBtn.append(svg, progressText);
     progressBtn.addEventListener('click', (event) => {
       event.stopPropagation();
+      if (isLoadingSubtitles() && !state.timelineCues.length) return;
       state.prefetchPausedByUser = !state.prefetchPausedByUser;
       updateTranslationProgressUI();
       if (!state.prefetchPausedByUser) {
@@ -2668,6 +2694,46 @@
     return Math.min(cues.length - 1, Math.max(0, lo));
   }
 
+  /** Only while they can arrive: YouTube sends none before the video plays, during an advert or with CC off. */
+  function isLoadingSubtitles() {
+    return (
+      state.settings.enabled &&
+      state.loadingMsLeft > 0 &&
+      Boolean(state.videoEl) &&
+      !state.videoEl.paused &&
+      !state.playerEl.classList.contains('ad-showing') &&
+      isNativeCcActive()
+    );
+  }
+
+  function startLoadingSubtitles() {
+    stopLoadingSubtitles();
+    const videoId = getCurrentVideoId();
+    if (!videoId || hasTimelineFor(videoId)) return;
+    state.loadingMsLeft = LONGEST_LOADING_MS;
+    state.loadingTimer = setInterval(() => {
+      if (isLoadingSubtitles()) state.loadingMsLeft -= LOADING_CHECK_MS;
+      if (state.loadingMsLeft <= 0) stopLoadingSubtitles();
+      updateTranslationProgressUI();
+    }, LOADING_CHECK_MS);
+  }
+
+  function stopLoadingSubtitles() {
+    clearInterval(state.loadingTimer);
+    state.loadingTimer = null;
+    state.loadingMsLeft = 0;
+  }
+
+  function showLoadingProgress() {
+    state.progressEl.hidden = false;
+    state.progressEl.classList.remove('is-done', 'is-working', 'is-paused');
+    state.progressRingEl.setAttribute('stroke-dashoffset', String((2 * Math.PI * 9.5 * 0.7).toFixed(2)));
+    state.progressTextEl.textContent = 'Loading subtitles';
+    state.progressTooltipTitleEl.textContent = 'Loading Subtitles…';
+    state.progressTooltipMetaEl.textContent = 'Waiting for YouTube to send the subtitles of this video';
+    state.progressTooltipHintEl.textContent = 'Translation starts as soon as they are here.';
+  }
+
   function updateTranslationProgressUI() {
     if (state.helpEl) {
       state.helpEl.hidden = !state.settings.enabled;
@@ -2675,6 +2741,12 @@
     if (!state.progressEl || !state.progressRingEl || !state.progressTextEl) return;
 
     const total = state.timelineCues.length;
+    const isLoading = total === 0 && isLoadingSubtitles();
+    state.progressEl.classList.toggle('is-loading', isLoading);
+    if (isLoading) {
+      showLoadingProgress();
+      return;
+    }
     if (!state.settings.enabled || !state.settings.showTranslation || total === 0) {
       state.progressEl.hidden = true;
       return;
@@ -2694,7 +2766,7 @@
 
     state.progressEl.hidden = false;
     state.progressEl.classList.toggle('is-done', pct >= 100);
-    state.progressEl.classList.toggle('is-working', state.prefetchRunning && pct < 100);
+    state.progressEl.classList.toggle('is-working', isPrefetching() && pct < 100);
     state.progressEl.classList.toggle('is-paused', state.prefetchPausedByUser && pct < 100);
     state.progressRingEl.setAttribute('stroke-dashoffset', String(offset.toFixed(2)));
     const prefix = state.prefetchPausedByUser && pct < 100 ? '⏸ ' : useAi ? '✦ ' : '';
@@ -2763,12 +2835,17 @@
     return -1;
   }
 
+  function isPrefetching() {
+    return state.prefetchRunGeneration === state.prefetchGeneration;
+  }
+
   async function ensurePrefetchLoopRunning() {
-    if (state.prefetchRunning || state.prefetchPausedByUser) return;
+    // A request for the previous video can take long, and this video must not wait for it
+    if (isPrefetching() || state.prefetchPausedByUser) return;
     if (!state.settings.enabled || !state.settings.showTranslation || !state.timelineCues.length) return;
 
-    state.prefetchRunning = true;
     const gen = state.prefetchGeneration;
+    state.prefetchRunGeneration = gen;
     updateTranslationProgressUI();
 
     try {
@@ -2789,8 +2866,10 @@
         await new Promise((r) => setTimeout(r, ok ? 250 : 2500));
       }
     } finally {
-      state.prefetchRunning = false;
-      updateTranslationProgressUI();
+      if (gen === state.prefetchGeneration) {
+        state.prefetchRunGeneration = -1;
+        updateTranslationProgressUI();
+      }
     }
   }
 
@@ -3108,6 +3187,8 @@
     // Before the settings are known the language could be wrong. The bridge repeats this once they are
     if (!state.isReady || !state.settings.enabled || hasTimelineFor(currentVid)) return;
     state.refusedVideoId = currentVid;
+    stopLoadingSubtitles();
+    updateTranslationProgressUI();
 
     const cues = await loadSavedCues(currentVid);
     // The user may have moved on, or YouTube may have answered after all
@@ -3125,6 +3206,19 @@
 
   function hasTimelineFor(videoId) {
     return state.timelineVideoId === videoId && state.timelineCues.length > 0;
+  }
+
+  /** The next video tries Cloud AI again, for example when back at home. */
+  function forgetTimeline() {
+    state.timelineVideoId = '';
+    state.timelineCues = [];
+    state.activeTimelineIndex = -1;
+    state.prefetchedWindows.clear();
+    state.prefetchGeneration++;
+    resetAiFallback();
+    state.loadedVideoCacheKey = '';
+    state.refusedVideoId = '';
+    clearNotice();
   }
 
   /** Lines with their times are saved on the sync server only, so this needs an account. */
@@ -3157,6 +3251,7 @@
 
   async function useTimeline(videoId, cues) {
     logEvent('info', 'video-started', getCurrentVideoTitle(), { lines: cues.length, translator: state.settings.translationProvider });
+    stopLoadingSubtitles();
     state.timelineVideoId = videoId;
     state.timelineCues = cues;
     setLoopCue(null);
@@ -4407,16 +4502,12 @@
     state.currentTranslatedText = '';
     state.currentTranslationIsAi = false;
     state.recentLines = [];
-    // Reset timeline & auto-retry Cloud AI on next video (e.g. when back on Home IP)
-    state.timelineVideoId = '';
-    state.timelineCues = [];
-    state.activeTimelineIndex = -1;
-    state.prefetchedWindows.clear();
-    state.prefetchGeneration++;
-    resetAiFallback();
-    state.loadedVideoCacheKey = '';
-    state.refusedVideoId = '';
-    clearNotice();
+    // YouTube can send the subtitles before it says that the page has changed
+    if (!hasTimelineFor(getCurrentVideoId())) {
+      forgetTimeline();
+      startLoadingSubtitles();
+      window.postMessage({ source: 'DSL_CONTENT', type: 'READY' }, '*');
+    }
     updateTranslationProgressUI();
     // Otherwise the last line stays until this video has one of its own
     scheduleRender();
@@ -4428,6 +4519,7 @@
     findAndAttachPlayer();
     state.isReady = true;
     if (!hasTimelineFor(getCurrentVideoId())) {
+      startLoadingSubtitles();
       window.postMessage({ source: 'DSL_CONTENT', type: 'READY' }, '*');
     }
 

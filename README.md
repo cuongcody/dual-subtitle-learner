@@ -33,6 +33,7 @@ Download the latest browser packages from [GitHub Releases](https://github.com/c
   - Download `dual-subtitle-learner-v<VER>-chrome.zip`, unzip it, open `chrome://extensions/` (or `brave://extensions/`), enable **Developer mode**, and click **Load unpacked**.
 - **Microsoft Edge**:
   - Download `dual-subtitle-learner-v<VER>-edge.zip`, unzip it, open `edge://extensions/`, enable **Developer mode**, and click **Load unpacked**.
+  - **To update, never remove the old version**: removing it is what deletes your settings. Unzip the new version, click **Load unpacked** again and choose the new folder. It takes the place of the old one and keeps your settings, words and login. (Coming from 2.8.0 or older, set it up one last time: those versions got a new ID from every folder.)
 - **Mozilla Firefox (Desktop & Android 128+)**:
   - Download `dual-subtitle-learner-v<VER>-firefox.zip`. On Desktop, open `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → select `manifest.json` inside the unzipped folder (or the `.zip`).
 - **Safari (macOS & iOS/iPadOS)**:

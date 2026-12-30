@@ -31,6 +31,7 @@ Tải gói cài đặt mới nhất tại [GitHub Releases](https://github.com/c
   - Tải `dual-subtitle-learner-v<VER>-chrome.zip`, giải nén, mở `chrome://extensions/` (hoặc `brave://extensions/`), bật **Developer mode** → **Load unpacked** chọn thư mục vừa giải nén.
 - **Microsoft Edge**:
   - Tải `dual-subtitle-learner-v<VER>-edge.zip`, giải nén, mở `edge://extensions/`, bật **Developer mode** → **Load unpacked**.
+  - **Khi cập nhật, đừng gỡ bản cũ**: gỡ ra mới là lúc cài đặt bị xóa. Giải nén bản mới, bấm **Load unpacked** lần nữa và chọn thư mục mới. Bản mới thay chỗ bản cũ và giữ nguyên cài đặt, từ vựng và đăng nhập. (Từ bản 2.8.0 trở về trước, bạn cần cài đặt lại một lần cuối, vì các bản đó có ID khác nhau theo từng thư mục.)
 - **Mozilla Firefox (Desktop & Android 128+)**:
   - Tải `dual-subtitle-learner-v<VER>-firefox.zip`. Trên máy tính, mở `about:debugging#/runtime/this-firefox` → **Load Temporary Add-on…** → chọn file `manifest.json` (hoặc file `.zip`).
 - **Safari (macOS & iOS/iPadOS)**:

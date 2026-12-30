@@ -1,6 +1,7 @@
 # Chrome Web Store Listing — Watchword CC
 
 > Last Updated: 2026-12-24
+> Upload the `-store.zip` file. The store refuses the `key` that gives the other packages their fixed ID.
 
 ## Store Listing
 

@@ -4,6 +4,7 @@
  * Generates:
  *   - dist/dual-subtitle-learner-v<VER>-chrome.zip   (Chrome, Brave, Opera, Vivaldi, Arc, Coc Coc)
  *   - dist/dual-subtitle-learner-v<VER>-edge.zip     (Microsoft Edge Add-ons)
+ *   - dist/dual-subtitle-learner-v<VER>-store.zip    (Chrome Web Store upload)
  *   - dist/dual-subtitle-learner-v<VER>-firefox.zip  (Firefox Desktop & Firefox Android, MV3)
  *   - dist/firefox/                                  (Unpacked Firefox build for about:debugging)
  */
@@ -36,7 +37,8 @@ function copyRecursive(src, dest) {
 }
 
 function buildFirefoxManifest(manifest) {
-  const ff = JSON.parse(JSON.stringify(manifest));
+  // Firefox has its own ID below
+  const { key, ...ff } = JSON.parse(JSON.stringify(manifest));
   // Firefox MV3 uses background.scripts (event page) instead of service_worker
   ff.background = {
     scripts: ['background/index.js'],
@@ -88,6 +90,14 @@ function main() {
   fs.copyFileSync(chromeZip, compatZip);
   fs.rmSync(chromiumStage, { recursive: true, force: true });
 
+  // The store gives its own ID and refuses a manifest with a key
+  const { key, ...storeManifest } = baseManifest;
+  const storeStage = path.join(DIST, '.stage-store');
+  const storeZip = path.join(DIST, `dual-subtitle-learner-v${version}-store.zip`);
+  stageBuild(storeStage, storeManifest);
+  zipDir(storeStage, storeZip);
+  fs.rmSync(storeStage, { recursive: true, force: true });
+
   // 3. Firefox build (Desktop + Android MV3)
   const firefoxDir = path.join(DIST, 'firefox');
   const firefoxManifest = buildFirefoxManifest(baseManifest);
@@ -105,6 +115,7 @@ function main() {
   console.log('\n✅ Built multi-browser packages:');
   console.log(`   • Chrome / Brave / Opera / Vivaldi: ${path.relative(ROOT, chromeZip)} (${fmtSize(chromeZip)})`);
   console.log(`   • Microsoft Edge:                   ${path.relative(ROOT, edgeZip)} (${fmtSize(edgeZip)})`);
+  console.log(`   • Chrome Web Store upload:          ${path.relative(ROOT, storeZip)} (${fmtSize(storeZip)})`);
   console.log(`   • Firefox (Desktop & Android):      ${path.relative(ROOT, firefoxZip)} (${fmtSize(firefoxZip)})`);
   console.log(`   • Firefox (Unpacked for testing):   ${path.relative(ROOT, firefoxDir)}/`);
 }
