@@ -1,6 +1,8 @@
 (() => {
   const SINGLE_VOWELS = 'iɪeɛæaɑɒɔoʊuʌəɜɝɚɨɐɞʉ';
   const DIPHTHONGS = ['eɪ', 'aɪ', 'ɔɪ', 'aʊ', 'əʊ', 'oʊ', 'eə', 'ɛə', 'ʊə'];
+  /** Written under a vowel that is no syllable of its own. */
+  const NO_SYLLABLE = '\u032f';
   const LAX_VOWELS = new Set(['ɪ', 'e', 'ɛ', 'æ', 'a', 'ɑ', 'ɒ', 'ʌ', 'ʊ', 'ɞ']);
   const SAME_SOUND = { ɹ: 'r', ɻ: 'r', ɾ: 't', ɫ: 'l', g: 'ɡ', ɱ: 'm', ʤ: 'dʒ', ʧ: 'tʃ' };
 
@@ -98,10 +100,23 @@
       if (char === '(') depth++;
       else if (char === ')') depth--;
       else if (/[ˈˌ.]/.test(char)) chars.push({ char, index });
-      else if (char === 'ː' || char === '\u0329') chars.push({ char, index });
+      else if (char === 'ː' || char === '\u0329' || char === NO_SYLLABLE) chars.push({ char, index });
       else if (depth === 0 && /[a-zæðŋθɐ-ʒʤʧ]/.test(char)) chars.push({ char, index });
     });
     return chars;
+  }
+
+  /** A vowel that is no syllable of its own: the end of the vowel before it, as in /næɪ̯/, or else a glide. */
+  function joinToNeighbour(sounds) {
+    const last = sounds.at(-1);
+    if (!last || !SINGLE_VOWELS.includes(last.sound)) return;
+    const previous = sounds.at(-2);
+    if (previous && isVowelSound(previous.sound)) {
+      sounds.pop();
+      previous.isLong = true;
+    } else {
+      last.sound = /[uʊoɔ]/.test(last.sound) ? 'w' : 'j';
+    }
   }
 
   /** Split IPA into sounds; `mark` is the stress or syllable mark written just before the sound. */
@@ -117,6 +132,10 @@
       }
       if (char === 'ː') {
         if (sounds.length > 0) sounds.at(-1).isLong = true;
+        continue;
+      }
+      if (char === NO_SYLLABLE) {
+        joinToNeighbour(sounds);
         continue;
       }
       if (char === '\u0329') {

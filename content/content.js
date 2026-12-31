@@ -3180,7 +3180,12 @@
     await useTimeline(currentVid, cues);
   }
 
-  /** YouTube sometimes limits subtitles (429). The copy saved from an earlier visit still works then. */
+  function describeRefusal(status) {
+    if (status === 429) return 'YouTube is limiting subtitles right now';
+    return status === 200 ? 'YouTube sent an empty subtitle file' : 'YouTube could not load the subtitles';
+  }
+
+  /** YouTube sometimes limits subtitles (429) or sends none (200). The copy saved from an earlier visit still works then. */
   async function handleRefusedTimedText(url, status) {
     const currentVid = getCurrentVideoId();
     if (!currentVid || !isForVideo(url, currentVid) || state.refusedVideoId === currentVid) return;
@@ -3194,7 +3199,7 @@
     // The user may have moved on, or YouTube may have answered after all
     if (state.refusedVideoId !== currentVid || getCurrentVideoId() !== currentVid) return;
 
-    const reason = status === 429 ? 'YouTube is limiting subtitles right now' : 'YouTube could not load the subtitles';
+    const reason = describeRefusal(status);
     logEvent('warning', 'subtitles-refused', reason, { status, isSavedCopyShown: cues.length > 0 });
     if (cues.length) {
       showNotice(`${reason}. Showing your saved copy.`);

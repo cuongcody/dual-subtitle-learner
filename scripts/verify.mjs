@@ -336,6 +336,22 @@ assert.equal(parsedXml[0].text, "It's & working");
 
   ask('https://www.youtube.com/youtubei/v1/next');
   assert.equal(posted.length, 4, 'other failed requests are none of our business');
+
+  // Sometimes YouTube answers with an empty file
+  reply = { status: 200, text: '' };
+  ask();
+  assert.deepEqual([posted[4].type, posted[4].status, posted[4].url], ['TIMEDTEXT_REFUSED', 200, url]);
+  await page.fetch(url);
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.equal(posted[5].type, 'TIMEDTEXT_REFUSED');
+
+  reply = { status: 200, text: json3Sample };
+  ask();
+  reply = { status: 200, text: '' };
+  ask(`${url}&lang=vi`);
+  assert.equal(posted.length, 7, 'an empty file after a good one of the same video changes nothing');
+  ask(`${url}d`);
+  assert.equal(posted[7].type, 'TIMEDTEXT_REFUSED', 'another video counts');
 }
 
 // 8. Unit test Cloze sentence, Anki TSV & SRS scheduler
@@ -963,6 +979,10 @@ const stressCases = [
   ['nation', '/ˈneɪ.ʃən/', 'NA·tion'],
   ['obvious', '/ˈɒ.vɪəs/', 'OB·vi·ous'],
   ['sentence', '[ˈsɛntn̩t͡s]', 'SEN·tence'],
+  ['nature', '/ˈnæɪ̯tʃə/', 'NA·ture'],
+  ['nature', '/ˈneɪ̯tʃə/', 'NA·ture'],
+  ['window', '/ˈwɪndəʊ̯/', 'WIN·dow'],
+  ['quiet', '/ˈkwaɪ̯ət/', 'QUI·et'],
   ['cat', '/kæt/', null],
   ['fire', '/ˈfaɪə/', null],
   ['photography', '', null],

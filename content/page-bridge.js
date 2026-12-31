@@ -14,9 +14,18 @@
     window.postMessage(lastMessage, '*');
   }
 
+  function getVideoId(url) {
+    return url.match(/[?&]v=([^&]+)/)?.[1] || '';
+  }
+
   function postTrack(url, body) {
-    if (!body || body.length < 20) return;
-    post({ type: 'TIMEDTEXT', url, body });
+    if (body && body.length >= 20) {
+      post({ type: 'TIMEDTEXT', url, body });
+      return;
+    }
+    // YouTube sometimes answers with an empty file. That is no reason to forget subtitles it sent before
+    const hasTrack = lastMessage?.type === 'TIMEDTEXT' && getVideoId(lastMessage.url) === getVideoId(url);
+    if (!hasTrack) postRefusal(url, 200);
   }
 
   // For example 429, when YouTube limits how many subtitles this network may load
