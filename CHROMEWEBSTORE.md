@@ -125,6 +125,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 2.10.0 | 2026-12-31 | Adding a word shows several meanings with explanations and examples, or the exact one from your sentence. Saved meanings can be corrected. English definitions no longer belong to another meaning. | Draft |
 | 2.9.0 | 2026-12-31 | A guide to every feature, step by step with short clips, in English and Vietnamese. It opens once after the first installation. | Draft |
 | 2.8.1 | 2026-12-30 | Shows "Loading subtitles" when you change to another video. A fixed ID for the GitHub version, so its settings stay when you update. | Draft |
 | 2.8.0 | 2026-12-30 | Says why AI did not translate and tries it again. Drag over words to look up a phrase; saved phrases are underlined. With an account, a log of problems for the server's Logs page. Privacy policy updated. | Draft |
