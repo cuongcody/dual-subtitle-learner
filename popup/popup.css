@@ -841,8 +841,94 @@ body {
   overflow-wrap: anywhere;
 }
 
-.new-word-slot:not(:empty) {
+.add-word {
   margin-bottom: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.add-word summary {
+  padding: 10px 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.add-word form,
+.new-word-result:not(:empty) {
+  display: grid;
+  gap: 10px;
+  padding: 0 12px 12px;
+}
+
+.add-word .field {
+  margin: 0;
+}
+
+.add-word textarea {
+  resize: vertical;
+}
+
+.new-word-result p {
+  margin: 0;
+}
+
+.new-word-result .vocab-card {
+  background: var(--surface-muted);
+}
+
+.new-word-result .is-error {
+  color: var(--danger);
+}
+
+/* Dragging over words groups them; moving up or down still scrolls */
+.sentence-words {
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sentence-words .is-picked {
+  background: var(--brand);
+  color: var(--on-brand);
+}
+
+.meaning-list {
+  display: grid;
+  gap: 10px;
+  margin: 8px 0 12px;
+}
+
+.meaning-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+label.meaning-option {
+  cursor: pointer;
+}
+
+.meaning-option input {
+  flex: none;
+  margin: 4px 0 0;
+}
+
+.meaning-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.meaning-example {
+  font-style: italic;
+}
+
+.part-of-speech {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-muted);
 }
 
 .filter-pills {

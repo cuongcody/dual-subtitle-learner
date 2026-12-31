@@ -278,8 +278,22 @@
           id: 'add-word',
           title: { en: 'Add a word yourself', vi: 'Tự thêm từ' },
           steps: {
-            en: ['Open **Words** and type a word in the search box.', 'Look it up, check the meaning, then press **+ Save to vocabulary**.'],
-            vi: ['Mở **Words** và gõ một từ vào ô tìm kiếm.', 'Tra từ, xem nghĩa, rồi bấm **+ Save to vocabulary**.']
+            en: [
+              'Open **Words**, then **Add a word**.',
+              'Write a word and press **Look up**. Choose the meaning you want, then press **+ Save to vocabulary**.',
+              'For the exact meaning, also write the sentence where you found it. It is saved with the word.',
+              'With only a sentence, you see what it means. Press a word in it, or drag over several.'
+            ],
+            vi: [
+              'Mở **Words**, rồi mở **Add a word**.',
+              'Viết một từ rồi bấm **Look up**. Chọn nghĩa bạn cần, rồi bấm **+ Save to vocabulary**.',
+              'Muốn có nghĩa chính xác, viết thêm câu có từ đó. Câu sẽ được lưu cùng với từ.',
+              'Nếu chỉ viết một câu, bạn sẽ thấy nghĩa của cả câu. Bấm vào một từ, hoặc kéo qua cả cụm.'
+            ]
+          },
+          note: {
+            en: 'The details need Gemini or Claude. Is a saved meaning wrong? Press **✎** next to the word. Your reviews stay.',
+            vi: 'Phần chi tiết cần Gemini hoặc Claude. Nghĩa đã lưu bị sai? Bấm **✎** cạnh từ đó. Tiến độ ôn tập vẫn được giữ.'
           },
           clip: { name: 'add-word', shape: 'tall' }
         },

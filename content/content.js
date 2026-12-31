@@ -3539,14 +3539,14 @@
   }
 
   async function saveLookedUpWord(info, source) {
-    const firstDef = Array.isArray(info.definitions) ? info.definitions[0] : null;
+    const { partOfSpeech, definition } = globalThis.DSL_WORD_MEANINGS.pickDefinition(info);
     const res = await sendMessage(MESSAGE_TYPES.SAVE_WORD, {
       word: info.word,
       phonetic: info.phonetic,
       audioUrl: info.audioUrl,
-      partOfSpeech: firstDef?.partOfSpeech || info.dictEntries?.[0]?.partOfSpeech || '',
+      partOfSpeech,
       translation: info.translation,
-      definition: firstDef?.definition || '',
+      definition,
       contextSentence: info.contextSentence,
       contextTranslation: info.contextTranslation,
       ...source
@@ -3775,17 +3775,17 @@
     }
 
     // English definition if available
-    const firstDef = Array.isArray(info.definitions) ? info.definitions[0] : null;
-    if (firstDef?.definition) {
+    const matchingDefinition = globalThis.DSL_WORD_MEANINGS.pickDefinition(info);
+    if (matchingDefinition.definition) {
       const defEl = document.createElement('div');
       defEl.className = 'dsl-pop-def';
-      if (firstDef.partOfSpeech) {
+      if (matchingDefinition.partOfSpeech) {
         const tag = document.createElement('span');
         tag.className = 'dsl-pos-tag';
-        tag.textContent = firstDef.partOfSpeech;
+        tag.textContent = matchingDefinition.partOfSpeech;
         defEl.appendChild(tag);
       }
-      defEl.appendChild(document.createTextNode(firstDef.definition));
+      defEl.appendChild(document.createTextNode(matchingDefinition.definition));
       state.popoverEl.appendChild(defEl);
     }
 

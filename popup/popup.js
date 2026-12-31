@@ -22,7 +22,7 @@
     computeNextSrs
   } = globalThis.DSL_TEXT_UTILS;
   const { isWordDue, dropReviewedCards } = globalThis.DSL_REVIEW_QUEUE;
-  const { createWordLookup, isWordSaved } = globalThis.DSL_WORD_LOOKUP;
+  const { isWordSaved } = globalThis.DSL_WORD_LOOKUP;
 
   const els = {
     toggleEnabled: document.getElementById('toggle-enabled'),
@@ -118,7 +118,13 @@
     vocabEmptyTitle: document.getElementById('vocab-empty-title'),
     vocabEmptyDesc: document.getElementById('vocab-empty-desc'),
     btnLookUpWord: document.getElementById('btn-look-up-word'),
-    newWordSlot: document.getElementById('new-word-slot'),
+    addWord: {
+      panel: document.getElementById('add-word'),
+      form: document.getElementById('add-word-form'),
+      word: document.getElementById('new-word'),
+      sentence: document.getElementById('new-word-sentence'),
+      result: document.getElementById('new-word-result')
+    },
     reviewCardWrap: document.getElementById('review-card-wrap'),
     reviewProgress: document.getElementById('review-progress'),
     btnReviewSpeak: document.getElementById('btn-review-speak'),
@@ -454,21 +460,13 @@
 
   function renderLookUpButton() {
     const word = getNewWord();
-    // The open card already belongs to this word: typing anything else closes it
-    els.btnLookUpWord.hidden = !word || els.newWordSlot.childElementCount > 0;
+    els.btnLookUpWord.hidden = !word;
     els.btnLookUpWord.textContent = `+ Look up "${word}"`;
   }
 
   function lookUpNewWord() {
     const word = getNewWord();
-    if (!word) return;
-    newWordLookup.openCard(word, {
-      onClosed: () => {
-        renderLookUpButton();
-        els.vocabSearch.focus();
-      }
-    });
-    renderLookUpButton();
+    if (word) addWord.open(word);
   }
 
   function renderEmptyVocabulary() {
@@ -536,6 +534,14 @@
         await toggleMastered(item.id);
       });
 
+      const changeBtn = document.createElement('button');
+      changeBtn.type = 'button';
+      changeBtn.className = 'mini-btn is-quiet';
+      changeBtn.textContent = '✎';
+      changeBtn.title = 'Change the meaning';
+      changeBtn.setAttribute('aria-label', `${changeBtn.title}: ${item.word}`);
+      changeBtn.addEventListener('click', () => addWord.open(item.word));
+
       const deleteBtn = document.createElement('button');
       deleteBtn.type = 'button';
       deleteBtn.className = 'mini-btn is-quiet is-danger';
@@ -546,7 +552,7 @@
         await deleteWord(item.id);
       });
 
-      actions.append(deleteBtn, masterBtn, speakBtn);
+      actions.append(deleteBtn, changeBtn, masterBtn, speakBtn);
       top.append(wordWrap, actions);
       card.appendChild(top);
 
@@ -708,7 +714,7 @@
   }
 
   async function deleteWord(id) {
-    newWordLookup.closeCard();
+    addWord.close();
     const res = await chrome.runtime.sendMessage({
       type: MESSAGE_TYPES.REMOVE_WORD,
       payload: { id }
@@ -904,7 +910,7 @@
     );
     els.targetLang.addEventListener('change', () => {
       saveSettings({ targetLang: els.targetLang.value });
-      newWordLookup.closeCard();
+      addWord.close();
       renderLookUpButton();
     });
     els.sourceLang.addEventListener('change', () =>
@@ -1120,7 +1126,6 @@
 
     els.vocabSearch.addEventListener('input', () => {
       state.searchQuery = els.vocabSearch.value;
-      newWordLookup.closeCard();
       renderVocabulary();
     });
     els.vocabSearch.addEventListener('keydown', (event) => {
@@ -1168,7 +1173,7 @@
     speakWord,
     refreshVocabulary: reloadVocabularyFromStorage
   };
-  const newWordLookup = createWordLookup(els.newWordSlot, tabHost);
+  const addWord = globalThis.DSL_ADD_WORD.createAddWord(els.addWord, tabHost);
 
   function logCrash(error) {
     const details = { stack: String(error?.stack || '').slice(0, 1200), place: 'popup' };

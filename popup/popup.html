@@ -78,7 +78,21 @@
       </div>
 
       <button type="button" id="btn-look-up-word" class="btn-secondary look-up-word" hidden></button>
-      <div id="new-word-slot" class="new-word-slot"></div>
+      <details id="add-word" class="add-word">
+        <summary>Add a word</summary>
+        <form id="add-word-form">
+          <div class="field">
+            <label for="new-word">Word or phrase</label>
+            <input type="text" id="new-word" maxlength="60" placeholder="pitch" autocomplete="off" spellcheck="true" />
+          </div>
+          <div class="field">
+            <label for="new-word-sentence">Sentence (optional), for the exact meaning</label>
+            <textarea id="new-word-sentence" rows="2" maxlength="400" placeholder="She made a great pitch to the investors."></textarea>
+          </div>
+          <button type="submit" class="btn-primary full-width">Look up</button>
+        </form>
+        <div id="new-word-result" class="new-word-result"></div>
+      </details>
 
       <div class="filter-pills" role="group" aria-label="Filter vocabulary">
         <button type="button" class="pill is-active" data-filter="all">All</button>
@@ -90,7 +104,7 @@
       <div id="vocab-empty" class="empty-state" hidden>
         <p id="vocab-empty-title" class="empty-title">No saved words yet</p>
         <p id="vocab-empty-desc" class="empty-desc">
-          Type a word in the box above to add it, or click any word in YouTube subtitles.
+          Open “Add a word” above, or double-click any word in YouTube subtitles.
         </p>
       </div>
     </section>
@@ -408,9 +422,11 @@
   <script src="../shared/practice-utils.js"></script>
   <script src="../shared/writing-utils.js"></script>
   <script src="../shared/word-stress.js"></script>
+  <script src="../shared/word-meanings.js"></script>
   <script src="../shared/word-card.js"></script>
   <script src="../shared/review-queue.js"></script>
   <script src="word-lookup.js"></script>
+  <script src="add-word.js"></script>
   <script src="write-tab.js"></script>
   <script src="popup.js"></script>
 </body>

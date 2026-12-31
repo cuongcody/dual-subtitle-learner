@@ -175,14 +175,14 @@
 
   /** Turn a LOOKUP_WORD reply into a SAVE_WORD payload. */
   function buildVocabularyEntry(info, { targetLang, contextSentence = '', contextTranslation = '' }) {
-    const definition = info.definitions?.[0];
+    const { partOfSpeech, definition } = globalThis.DSL_WORD_MEANINGS.pickDefinition(info);
     return {
       word: info.word,
       phonetic: info.phonetic,
       audioUrl: info.audioUrl,
-      partOfSpeech: definition?.partOfSpeech || info.dictEntries?.[0]?.partOfSpeech || '',
+      partOfSpeech,
       translation: info.translation,
-      definition: definition?.definition || '',
+      definition,
       contextSentence,
       contextTranslation,
       targetLang

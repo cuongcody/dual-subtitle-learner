@@ -62,6 +62,7 @@
         "shared/text-utils.js",
         "shared/practice-utils.js",
         "shared/word-stress.js",
+        "shared/word-meanings.js",
         "content/content.js"
       ],
       "css": ["content/content.css"],

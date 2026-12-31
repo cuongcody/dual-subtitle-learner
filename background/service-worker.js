@@ -49,6 +49,14 @@ const LANGUAGE_NAMES = {
   ru: 'Russian'
 };
 
+const {
+  MAX_WORD_LENGTH,
+  MAX_SENTENCE_LENGTH,
+  buildMeaningsPrompt,
+  normalizeMeanings,
+  buildDictionaryMeanings
+} = globalThis.DSL_WORD_MEANINGS;
+
 const STORAGE_KEYS = {
   SETTINGS: 'dsl_settings',
   VOCABULARY: 'dsl_vocabulary',
@@ -69,6 +77,7 @@ const MESSAGE_TYPES = {
   TRANSLATE_BATCH: 'DSL_TRANSLATE_BATCH',
   LOOKUP_WORD: 'DSL_LOOKUP_WORD',
   LOOKUP_WORD_CONTEXT: 'DSL_LOOKUP_WORD_CONTEXT',
+  LOOKUP_MEANINGS: 'DSL_LOOKUP_MEANINGS',
   LOOKUP_PHONETICS: 'DSL_LOOKUP_PHONETICS',
   SAVE_WORD: 'DSL_SAVE_WORD',
   REMOVE_WORD: 'DSL_REMOVE_WORD',
@@ -1665,6 +1674,75 @@ async function lookupWord({
   };
 }
 
+function hasAiEngine(settings) {
+  return Object.hasOwn(CLOUD_PROVIDERS, settings.translationProvider) || ['gemini', 'claude'].includes(settings.translationProvider);
+}
+
+async function askAiForMeanings({ word, sentence, targetLang, settings }) {
+  const prompt = buildMeaningsPrompt({ word, sentence, targetName: getLangName(targetLang) });
+  const raw = await requestAi({ provider: settings.translationProvider, settings, prompt, maxOutputTokens: 4000 });
+  const answer = normalizeMeanings(extractJsonObject(raw), sentence);
+  if (!answer) throw new Error('The AI gave an unreadable answer');
+  return answer;
+}
+
+async function translateSentence(text, targetLang) {
+  const { translations } = await translateBatch({ cues: [{ id: 'sentence', text }], targetLang });
+  return translations.sentence || '';
+}
+
+async function findDictionaryMeanings(info, targetLang) {
+  const texts = info.definitions.map(({ definition }) => definition);
+  const translateWithGoogle = async (text) => {
+    const { translatedText } = await translateGoogleRaw(text, 'en', targetLang).catch(() => ({ translatedText: '' }));
+    return translatedText;
+  };
+  const translated =
+    texts.length > 0
+      ? await translateMicrosoftArray(texts, 'en', targetLang).catch(() => Promise.all(texts.map(translateWithGoogle)))
+      : [];
+  return buildDictionaryMeanings(info, translated);
+}
+
+/**
+ * The meanings of a typed word, or the one it has in a sentence. With a sentence alone, what the sentence means.
+ * Without an answer from the AI, the dictionary offers its meanings and `aiError` says why.
+ */
+async function lookupMeanings({ word, sentence, targetLang }) {
+  const settings = await getSettings();
+  const cleanWord = String(word || '').replace(/\s+/g, ' ').trim().slice(0, MAX_WORD_LENGTH);
+  const cleanSentence = String(sentence || '').replace(/\s+/g, ' ').trim().slice(0, MAX_SENTENCE_LENGTH);
+  const language = targetLang || settings.targetLang || 'vi';
+  if (!cleanWord && !cleanSentence) throw new Error('Write a word or a sentence first.');
+  if (!cleanWord) {
+    const sentenceMeaning = await translateSentence(cleanSentence, language);
+    if (!sentenceMeaning) throw new Error('The sentence could not be translated. Try again.');
+    return { word: '', sentence: cleanSentence, sentenceMeaning, meanings: [] };
+  }
+
+  const isAiChosen = hasAiEngine(settings);
+  let aiError = '';
+  const [info, answer] = await Promise.all([
+    lookupWord({ word: cleanWord, targetLang: language, isAiSkipped: true }).catch(() => null),
+    isAiChosen
+      ? askAiForMeanings({ word: cleanWord, sentence: cleanSentence, targetLang: language, settings }).catch((err) => {
+          aiError = err?.message || 'The AI did not answer';
+          return null;
+        })
+      : null
+  ]);
+  const found = { word: cleanWord, phonetic: info?.phonetic || '', audioUrl: info?.audioUrl || '', isAi: Boolean(answer), aiError };
+  if (answer) {
+    const { isInSentence, sentenceMeaning, meanings } = answer;
+    return { ...found, sentence: isInSentence ? cleanSentence : '', isSentenceUnused: Boolean(cleanSentence) && !isInSentence, sentenceMeaning, meanings };
+  }
+
+  const meanings = info ? await findDictionaryMeanings(info, language) : [];
+  if (meanings.length === 0) throw new Error(aiError || 'No meaning was found. Check the spelling, or try again.');
+  const sentenceMeaning = cleanSentence ? await translateSentence(cleanSentence, language).catch(() => '') : '';
+  return { ...found, sentence: cleanSentence, isSentenceUnused: false, sentenceMeaning, meanings };
+}
+
 /**
  * Test user-supplied Gemini or Claude API key from Popup settings.
  */
@@ -1762,8 +1840,10 @@ async function saveWord(entry) {
     for (const key of ['srsLevel', 'nextReviewAt', 'lastReviewedAt']) {
       if (previous[key] !== undefined) record[key] = previous[key];
     }
-    // Saves from the Write tab or a web page have no video; keep the link to the original one
-    if (!record.videoId && previous.videoId) {
+    // Saves from the Write tab or a web page have no video; keep the link to the original one.
+    // A replaced meaning keeps it only with the sentence that was said there
+    const isSceneKept = !entry.isReplacement || record.contextSentence === previous.contextSentence;
+    if (!record.videoId && previous.videoId && isSceneKept) {
       for (const key of ['videoId', 'videoTitle', 'timestamp']) record[key] = previous[key];
     }
   }
@@ -2150,6 +2230,7 @@ async function updatePageToolsRegistration() {
         'shared/text-utils.js',
         'shared/writing-utils.js',
         'shared/word-stress.js',
+        'shared/word-meanings.js',
         'shared/word-card.js',
         'content/page-layer.js',
         'content/writing-checker.js',
@@ -2332,6 +2413,11 @@ chrome.runtime.onMessage.addListener((message, sender, respond) => {
         case MESSAGE_TYPES.LOOKUP_WORD_CONTEXT: {
           const { word, contextSentence, previousLines, videoTitle, targetLang } = message.payload || {};
           const result = await lookupWordContext({ word, contextSentence, previousLines, videoTitle, targetLang });
+          sendResponse({ ok: true, data: result });
+          break;
+        }
+        case MESSAGE_TYPES.LOOKUP_MEANINGS: {
+          const result = await lookupMeanings(message.payload || {});
           sendResponse({ ok: true, data: result });
           break;
         }

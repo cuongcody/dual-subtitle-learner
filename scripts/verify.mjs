@@ -61,6 +61,7 @@ const jsFiles = [
   'shared/practice-utils.js',
   'shared/writing-utils.js',
   'shared/word-stress.js',
+  'shared/word-meanings.js',
   'shared/word-card.js',
   'shared/vocab-merge.js',
   'shared/review-queue.js',
@@ -72,6 +73,7 @@ const jsFiles = [
   'content/writing-checker.js',
   'content/page-tools.js',
   'popup/word-lookup.js',
+  'popup/add-word.js',
   'popup/write-tab.js',
   'popup/guide/guide-content.js',
   'popup/guide/guide-utils.js',
@@ -102,7 +104,7 @@ const popupHtml = fs.readFileSync(path.join(root, 'popup/popup.html'), 'utf8');
 assert.doesNotMatch(popupHtml, /<script(?![^>]*\bsrc=)[^>]*>/i, 'Inline <script> not allowed in MV3');
 assert.doesNotMatch(popupHtml, /\son[a-z]+\s*=/i, 'Inline event handlers not allowed in MV3');
 
-const popupJs = ['popup/popup.js', 'popup/word-lookup.js', 'popup/write-tab.js']
+const popupJs = ['popup/popup.js', 'popup/word-lookup.js', 'popup/add-word.js', 'popup/write-tab.js']
   .map((rel) => fs.readFileSync(path.join(root, rel), 'utf8'))
   .join('\n');
 const popupIds = [...popupHtml.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]);
@@ -481,6 +483,7 @@ assert.equal(writingUtils.getSentenceAt('I agree. He has it!\nBye', 21), 'Bye');
 assert.equal(writingUtils.getSentenceAt('no punctuation', 3), 'no punctuation');
 
 // 13. Service worker: explainGrammar (own-key AI grammar breakdown)
+const wordMeanings = require(path.join(root, 'shared/word-meanings.js'));
 function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint = null, vocabulary = [], token = '' }) {
   const store = { dsl_settings: settings, dsl_vocabulary: vocabulary, dsl_sync_auth: token ? { token } : undefined };
   const sessionStore = {};
@@ -492,6 +495,7 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint =
     URLSearchParams,
     AbortSignal,
     DSL_WRITING_UTILS: writingUtils,
+    DSL_WORD_MEANINGS: wordMeanings,
     DSL_WRITING_LINTER: { lintWriting: async () => offlineLint },
     fetch: fetchImpl,
     chrome: {
@@ -517,7 +521,7 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint =
   context.chrome.tabs = { query: async () => [], create: async ({ url }) => { context.__openedTabs.push(url); } };
   vm.createContext(context);
   const swSource = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
-  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, translateBatch, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, migrateSettings, getSettings, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
+  vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, translateBatch, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, migrateSettings, getSettings, lookupMeanings, saveWord, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
   context.__sw.install = async (reason) => {
     await Promise.all(context.__onInstalled.map((listener) => listener({ reason })));
     return context.__openedTabs;
@@ -649,6 +653,76 @@ assert.deepEqual(contextRequests[0].thinking, { type: 'disabled' });
 await loadLookup('claude-sonnet-5-5').sendFrom(youTubeUrl, 'DSL_LOOKUP_WORD_CONTEXT', { word: 'run', contextSentence: 'I run.' });
 assert.equal(contextRequests[2].thinking, undefined);
 assert.equal((await swLookup.sendFrom('https://news.example/', 'DSL_LOOKUP_WORD_CONTEXT', {})).error, 'Not allowed');
+
+// Adding a word: several meanings, or the one of a sentence, and never a definition of another meaning
+{
+  const pitch = { partOfSpeech: 'Noun', meaning: ' bài thuyết trình ', explanation: 'A talk to sell something.', example: 'His pitch was short.', exampleMeaning: 'Bài của anh ấy ngắn.', usedWith: ['sales pitch', 3] };
+  const load = (aiReply, settings = geminiSettings, isMicrosoftDown = false) => {
+    const prompts = [];
+    const sw = loadServiceWorker({
+      settings,
+      vocabulary: [{ id: '1', word: 'pitch', normalized: 'pitch', targetLang: 'vi', srsLevel: 3, videoId: 'v', videoTitle: 'V', timestamp: 5, contextSentence: 'Old one.' }],
+      fetchImpl: async (url, init) => {
+        const reply = (body) => ({ ok: true, status: 200, json: async () => body, text: async () => 'token' });
+        if (String(url).includes('generativelanguage')) {
+          prompts.push(JSON.parse(init.body).contents[0].parts[0].text);
+          return aiReply ? reply({ candidates: [{ content: { parts: [{ text: JSON.stringify(aiReply) }] } }] }) : { ok: false, status: 400, json: async () => ({}), text: async () => '' };
+        }
+        if (String(url).includes('dictionaryapi')) return reply([{ phonetic: '/pɪtʃ/', meanings: [{ partOfSpeech: 'noun', definitions: [{ definition: 'Tree sap.' }] }, { partOfSpeech: 'verb', definitions: [{ definition: 'To throw.', example: 'Pitch it.' }] }] }]);
+        if (String(url).includes('translate.googleapis')) return reply([[['sân bóng đá']], [['noun', ['nhựa', 'sân']]], 'en']);
+        if (isMicrosoftDown && String(url).includes('microsoft')) return { ok: false, status: 404 };
+        if (String(url).includes('microsofttranslator')) return reply(JSON.parse(init.body).map(({ Text, text }) => ({ translations: [{ text: `vi:${Text || text}` }] })));
+        return reply({});
+      }
+    });
+    return { prompts, find: async (request) => JSON.parse(JSON.stringify(await sw.lookupMeanings({ targetLang: 'vi', ...request }))), sw };
+  };
+
+  const several = load({ meanings: [pitch, { ...pitch, meaning: 'sân bóng' }, { meaning: '' }, ...Array(5).fill(pitch)] });
+  const words = await several.find({ word: '  pitch ' });
+  assert.equal(words.meanings.length, 4, 'at most four, without empty ones');
+  assert.deepEqual(words.meanings[0], { ...pitch, partOfSpeech: 'noun', meaning: 'bài thuyết trình', usedWith: ['sales pitch'] });
+  assert.equal(words.phonetic, '/pɪtʃ/');
+  assert.ok(words.isAi && !words.sentence);
+
+  const sentence = 'She made a pitch.';
+  const inSentence = load({ isInSentence: true, sentenceMeaning: 'Cô ấy đã thuyết trình.', meanings: [pitch, pitch] });
+  const one = await inSentence.find({ word: 'pitch', sentence });
+  assert.equal(one.meanings.length, 1, 'a sentence has one meaning');
+  assert.match(inSentence.prompts[0], /She made a pitch\./);
+  const entry = wordMeanings.buildMeaningEntry(one, one.meanings[0], 'vi');
+  assert.deepEqual([entry.translation, entry.definition, entry.contextSentence, entry.contextTranslation], ['bài thuyết trình', 'A talk to sell something.', sentence, 'Cô ấy đã thuyết trình.']);
+  assert.equal(wordMeanings.buildMeaningEntry(words, words.meanings[0], 'vi').contextSentence, 'His pitch was short.', 'without a sentence, the example is kept');
+
+  const elsewhere = await load({ isInSentence: false, sentenceMeaning: 'x', meanings: [pitch, pitch] }).find({ word: 'pitch', sentence: 'Hello there.' });
+  assert.deepEqual([elsewhere.isSentenceUnused, elsewhere.sentence, elsewhere.meanings.length], [true, '', 2]);
+
+  const busy = await load(null).find({ word: 'pitch', sentence });
+  assert.match(busy.aiError, /400/);
+  assert.deepEqual(busy.meanings.map(({ meaning, explanation }) => [meaning, explanation]), [['sân bóng đá', ''], ['vi:Tree sap.', 'Tree sap.'], ['vi:To throw.', 'To throw.']], 'each definition has its own translation');
+  const free = load(null, { translationProvider: 'microsoft', targetLang: 'vi' });
+  assert.equal((await free.find({ word: 'pitch' })).aiError, '');
+  assert.equal(free.prompts.length, 0, 'no AI without choosing one');
+  assert.deepEqual(await free.find({ sentence }), { word: '', sentence, sentenceMeaning: `vi:${sentence}`, meanings: [] });
+  const withoutMicrosoft = await load(null, { translationProvider: 'microsoft', targetLang: 'vi' }, true).find({ word: 'pitch' });
+  assert.equal(withoutMicrosoft.meanings.length, 3, 'Google translates the definitions when Microsoft is down');
+  await assert.rejects(free.find({ word: ' ' }), /Write a word/);
+
+  const save = async (change) => (await several.sw.saveWord({ word: 'pitch', targetLang: 'vi', translation: 'mới', ...change })).saved;
+  const kept = await save({ isReplacement: true, contextSentence: 'Old one.' });
+  assert.deepEqual([kept.srsLevel, kept.videoId], [3, 'v'], 'reviews and the scene stay');
+  const moved = await save({ isReplacement: true, contextSentence: 'New one.' });
+  assert.deepEqual([moved.srsLevel, moved.videoId], [3, ''], 'another sentence is not from that scene');
+
+  const { pickDefinition } = wordMeanings;
+  const definitions = [{ partOfSpeech: 'noun', definition: 'Sick people.' }, { partOfSpeech: 'adjective', definition: 'Ill.' }];
+  const dictEntries = [{ partOfSpeech: 'adjective', terms: ['ốm'] }, { partOfSpeech: 'verb', terms: ['x'] }];
+  assert.deepEqual(pickDefinition({ translation: 'Ốm', dictEntries, definitions }), { partOfSpeech: 'adjective', definition: 'Ill.' });
+  assert.deepEqual(pickDefinition({ translation: 'khác', dictEntries, definitions }), { partOfSpeech: '', definition: '' });
+  const written = [{ partOfSpeech: 'adjective', terms: ['mu\u0300a'] }, dictEntries[1]];
+  assert.equal(pickDefinition({ translation: 'm\u00f9a', dictEntries: written, definitions }).definition, 'Ill.', 'accents can be written in two ways');
+  assert.equal(pickDefinition({ translation: 'a', dictEntries: [], definitions: [definitions[1]] }).definition, 'Ill.');
+}
 
 // Free check: offline issues plus LanguageTool
 const thinking = 'I thinking. She go yesterday.';
@@ -958,6 +1032,7 @@ assert.equal(mergeOne(localWord, deletion).word, 'settle', 'a word saved again a
   const sandbox = {
     chrome: new Proxy({}, { get: (_, key) => (key === 'storage' ? { local: storage, onChanged: anything } : anything) }),
     DSL_VOCAB_MERGE: vocabMerge,
+    DSL_WORD_MEANINGS: wordMeanings,
     fetch: async () => {
       store.dsl_vocabulary = [{ ...store.dsl_vocabulary[0], updatedAt: 7000, ...reviewedAt(2, 7000) }];
       return { ok: true, status: 200, json: async () => ({ ok: true, serverTime: 6000, changes: [] }) };
