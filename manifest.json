@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArmEy6QpggRTwB/56Bt+Xd4y7BWCo9PcL9DKLyBbja23gYTLOvgwAMoiL+OXYLQ45nGAO/cIKgF+AHzQlTQrdf6eKgoCYdtSSgMdwPJSBt/3i2kNNW+UBGpPtdgUdKF+8UfYeE7omimcoHhscgFDmxY3cj0MD+OEQ+AIy0FDxCSeUiFlI3Lf/Qq8g+j60mJBxFqEP4WXcn7y0FIhZ/ED2yYk3ElBDPO/MnhKXiY9NZBpjlP3t7tnXzfFLOx4AFjml522HgN5GQ3Iq07BnRxXp62/+VvHIK5asIEezyFRh38IQlM/PauBF/GcrSgb+ovkT+6D/o6h85b7VcmCP1de0BQIDAQAB",
   "name": "Watchword CC: Dual Subtitles, Vocabulary & Writing",
-  "version": "2.8.1",
+  "version": "2.9.0",
   "description": "Learn a language as you watch, read and write: dual YouTube subtitles, word lookup, saved vocabulary and writing correction.",
   "permissions": [
     "storage",
