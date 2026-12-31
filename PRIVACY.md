@@ -30,7 +30,7 @@ Watchword CC ("the Extension", formerly Dual Subtitle Learner for YouTube) displ
    - Your email address and password, sent over HTTPS to register and sign in.
    - Your saved vocabulary, as listed above, and the words you delete.
    - For videos you watch with dual subtitles: the video ID, video title, caption text and translations.
-   - A log for finding problems: errors, which translator was used, videos opened and words saved, with the time, the extension version, and your browser and system. It never contains passwords, API keys, or text from other websites or the Write tab. The server keeps it for 30 days, and you can delete it on the server's Logs page. The person who runs the server can read it to fix problems, but does not see which words you saved there.
+   - A log for finding problems: errors, which translator was used, videos opened and words saved, with the time, the extension version, and your browser and system. It never contains passwords, API keys, or text from other websites or the Write tab. The server keeps it for 30 days, and you can delete it on the server's Logs page. The person who runs the server can read it on an admin page to fix problems. That page leaves out which words you saved.
    - Records the server makes itself: when your account was last used; failed sign-ins, with the email address that was entered; errors in the server; and when you deleted your log. Failed sign-ins, errors and deletions are kept for 30 days. If the person who runs the server signs out your devices, sets a new password, or suspends or restores your account, that is recorded too, without a time limit. Deleting your log does not remove these records.
 
 ## How Data Is Stored
