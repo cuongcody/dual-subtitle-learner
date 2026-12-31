@@ -91,7 +91,14 @@ const MESSAGE_TYPES = {
   LOG_EVENT: 'DSL_LOG_EVENT'
 };
 
-chrome.runtime.onInstalled.addListener(async () => {
+const GUIDE_PAGE = 'popup/guide/guide.html';
+
+/** Loading a new version from another folder can also count as an installation, but then there are settings. */
+function isFirstInstallation(reason, savedSettings) {
+  return reason === 'install' && !savedSettings;
+}
+
+chrome.runtime.onInstalled.addListener(async ({ reason }) => {
   try {
     const existing = await chrome.storage.local.get([
       STORAGE_KEYS.SETTINGS,
@@ -106,6 +113,9 @@ chrome.runtime.onInstalled.addListener(async () => {
     }
     if (Object.keys(updates).length > 0) {
       await chrome.storage.local.set(updates);
+    }
+    if (isFirstInstallation(reason, existing[STORAGE_KEYS.SETTINGS])) {
+      await chrome.tabs.create({ url: chrome.runtime.getURL(GUIDE_PAGE) });
     }
   } catch (err) {
     console.error('[DSL] onInstalled init failed:', err);

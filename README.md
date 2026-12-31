@@ -24,6 +24,7 @@ A multi-browser Web Extension (Manifest V3) for **Chrome, Microsoft Edge, Brave,
 - **On Other Websites (optional, off by default)**: Underlines English spelling and grammar mistakes while you type (checked on your device), highlights your saved words on any page, and looks up any word on double-click.
 - **Mobile Phone Layout (`m.youtube.com`)**: Portrait subtitle strip under the video + landscape fill-screen mode (`⛶` button) with tap-to-lookup dictionary and in-popup `🎤` word practice for iPhone Safari & Firefox Android.
 - **Account Login & Cloud Sync**: Optional Register / Sign In (`dual-subtitle-backend`) to sync your Vocabulary Book (with SRS progress & deletions) and YouTube video transcripts across all your devices.
+- **Guide**: Opens after the first installation, and from Settings → Shortcuts & help. It shows every feature step by step with short clips, in English and Vietnamese.
 
 ## Supported Browsers & Installation
 

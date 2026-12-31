@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Watchword CC guide</title>
+    <link rel="icon" href="../../icons/icon-48.png" />
+    <link rel="stylesheet" href="../popup.css" />
+    <link rel="stylesheet" href="guide.css" />
+  </head>
+  <body class="guide">
+    <header class="guide-header">
+      <img src="../../icons/icon-48.png" alt="" width="40" height="40" class="brand-icon" />
+      <h1 id="guide-title"></h1>
+      <div id="guide-languages" class="guide-choices" role="group" aria-label="Language"></div>
+    </header>
+    <main>
+      <p id="guide-intro" class="guide-quiet"></p>
+      <input type="search" id="guide-search" />
+      <nav id="guide-topics" class="guide-choices"></nav>
+      <div id="guide-items"></div>
+      <p class="guide-quiet guide-credit">
+        <span id="guide-credit"></span>
+        <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer">CC BY 4.0</a>
+      </p>
+    </main>
+    <script src="../../shared/constants.js"></script>
+    <script src="guide-content.js"></script>
+    <script src="guide-utils.js"></script>
+    <script src="guide.js"></script>
+  </body>
+</html>

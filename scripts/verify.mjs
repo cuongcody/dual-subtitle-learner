@@ -73,6 +73,9 @@ const jsFiles = [
   'content/page-tools.js',
   'popup/word-lookup.js',
   'popup/write-tab.js',
+  'popup/guide/guide-content.js',
+  'popup/guide/guide-utils.js',
+  'popup/guide/guide.js',
   'popup/popup.js'
 ];
 for (const rel of jsFiles) {
@@ -493,7 +496,7 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint =
     fetch: fetchImpl,
     chrome: {
       runtime: {
-        onInstalled: { addListener() {} },
+        onInstalled: { addListener(listener) { context.__onInstalled.push(listener); } },
         onMessage: { addListener(listener) { context.__onMessage = listener; } },
         getURL: (p) => `chrome-extension://test/${p}`
       },
@@ -501,7 +504,7 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint =
       scripting: pageAccess.scripting,
       storage: {
         onChanged: { addListener() {} },
-        local: { get: async (key) => ({ [key]: store[key] }), set: async (values) => { Object.assign(store, values); } },
+        local: { get: async (keys) => Object.fromEntries([keys].flat().map((key) => [key, store[key]])), set: async (values) => { Object.assign(store, values); } },
         session: {
           get: async (key) => ({ [key]: sessionStore[key] }),
           set: async (values) => { Object.assign(sessionStore, values); }
@@ -509,9 +512,16 @@ function loadServiceWorker({ settings, fetchImpl, pageAccess = {}, offlineLint =
       }
     }
   };
+  context.__onInstalled = [];
+  context.__openedTabs = [];
+  context.chrome.tabs = { query: async () => [], create: async ({ url }) => { context.__openedTabs.push(url); } };
   vm.createContext(context);
   const swSource = fs.readFileSync(path.join(root, 'background/service-worker.js'), 'utf8');
   vm.runInContext(`${swSource}\nglobalThis.__sw = { explainGrammar, translateBatch, fixSentence, lintWriting, checkWriting, parseLegacyVideoCacheKey, migrateSettings, getSettings, schedulePageToolsSync, waitForPageToolsSync: () => pageToolsSync };`, context);
+  context.__sw.install = async (reason) => {
+    await Promise.all(context.__onInstalled.map((listener) => listener({ reason })));
+    return context.__openedTabs;
+  };
   context.__sw.sendFrom = (url, type, payload) =>
     new Promise((resolve) => context.__onMessage({ type, payload }, { url }, resolve));
   return context.__sw;
@@ -1180,6 +1190,44 @@ async function openWatchPage() {
   } finally {
     fs.rmSync(folder, { recursive: true, force: true });
   }
+}
+
+// The guide: complete in both languages, with its clips, and opened once
+{
+  const topics = require(path.join(root, 'popup/guide/guide-content.js'));
+  const { findGuideItems, splitBold, pickGuideLanguage } = require(path.join(root, 'popup/guide/guide-utils.js'));
+  const items = topics.flatMap((topic) => topic.items);
+  const listNames = (texts) => [...new Set(texts.join(' ').match(/\*\*[^*]+\*\*/g))].sort();
+
+  for (const list of [topics, items]) assert.equal(new Set(list.map(({ id }) => id)).size, list.length, 'guide ids must be unique');
+  for (const { id, title, steps, note, link } of items) {
+    assert.ok(title.en && title.vi, `${id} needs a title in both languages`);
+    assert.ok(steps.en.length > 0 && steps.en.length === steps.vi.length, `${id} needs the same steps in both languages`);
+    assert.deepEqual(listNames(steps.vi), listNames(steps.en), `${id} must name the same buttons in both languages`);
+    assert.deepEqual(listNames([note?.vi || '']), listNames([note?.en || '']), `the note of ${id} must name the same buttons`);
+    if (link) assert.match(link.url, /^https:\/\//);
+  }
+  const wantedClips = items.flatMap(({ clip }) => (clip ? [`${clip.name}.jpg`, `${clip.name}.mp4`] : []));
+  const clips = fs.readdirSync(path.join(root, 'popup/guide/clips')).filter((name) => name !== '.DS_Store');
+  assert.deepEqual(clips.sort(), wantedClips.sort(), 'every clip is used, and none is missing');
+
+  assert.deepEqual(findGuideItems(topics, 'tieng viet key gemini', 'vi').length > 0, false, 'every word must match');
+  assert.ok(findGuideItems(topics, 'cham lai', 'vi').some(({ id }) => id === 'speed'), 'accents do not matter');
+  assert.deepEqual(splitBold('Press **R**.').map(({ text, isBold }) => [text, isBold]), [['Press ', false], ['R', true], ['.', false]]);
+  assert.equal(pickGuideLanguage(undefined, ['vi-VN', 'en']), 'vi');
+  assert.equal(pickGuideLanguage(undefined, ['en-US']), 'en');
+  assert.equal(pickGuideLanguage('en', ['vi-VN']), 'en', 'the chosen language wins');
+
+  const guideHtml = fs.readFileSync(path.join(root, 'popup/guide/guide.html'), 'utf8');
+  assert.doesNotMatch(guideHtml, /<script(?![^>]*\bsrc=)[^>]*>/i, 'Inline <script> not allowed in MV3');
+  for (const [, file] of guideHtml.matchAll(/(?:src|href)="((?!https:)[^"]+)"/g)) {
+    assert.ok(fs.existsSync(path.join(root, 'popup/guide', file)), `the guide needs ${file}`);
+  }
+
+  const install = (settings, reason) => loadServiceWorker({ settings, fetchImpl: async () => { throw new Error('offline'); }, pageAccess: { scripting: { getRegisteredContentScripts: async () => [], unregisterContentScripts: async () => {} } } }).install(reason);
+  assert.deepEqual([...(await install(undefined, 'install'))], ['chrome-extension://test/popup/guide/guide.html'], 'opens after the first installation');
+  assert.deepEqual([...(await install({ theme: 'dark' }, 'install'))], [], 'stays closed when a new version is loaded');
+  assert.deepEqual([...(await install(undefined, 'update'))], [], 'stays closed after an update');
 }
 
 console.log('✅ All manifest, icon, syntax, CSP, and unit checks passed!');

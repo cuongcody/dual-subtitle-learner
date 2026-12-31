@@ -135,6 +135,7 @@
   const STORAGE_KEYS = {
     SETTINGS: 'dsl_settings',
     VOCABULARY: 'dsl_vocabulary',
+    GUIDE_LANGUAGE: 'dsl_guide_language',
     IPA_CACHE: 'dsl_ipa_cache',
     WORD_CONTEXT_CACHE: 'dsl_word_context_cache',
     VIDEO_CACHE: 'dsl_video_cache',

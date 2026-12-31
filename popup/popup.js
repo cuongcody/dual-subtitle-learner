@@ -132,6 +132,7 @@
     btnShowAnswer: document.getElementById('btn-show-answer'),
     reviewRateRow: document.getElementById('review-rate-row'),
     btnRateAgain: document.getElementById('btn-rate-again'),
+    btnOpenGuide: document.getElementById('btn-open-guide'),
     btnRateGood: document.getElementById('btn-rate-good'),
     reviewEmpty: document.getElementById('review-empty'),
     reviewEmptyTitle: document.getElementById('review-empty-title'),
@@ -1149,6 +1150,10 @@
       els.reviewAnswer.hidden = false;
       els.btnShowAnswer.hidden = true;
       els.reviewRateRow.hidden = false;
+    });
+    els.btnOpenGuide.addEventListener('click', () => {
+      chrome.tabs.create({ url: chrome.runtime.getURL('popup/guide/guide.html') });
+      window.close();
     });
     els.btnRateAgain.addEventListener('click', () => rateCurrentCard('again'));
     els.btnRateGood.addEventListener('click', () => rateCurrentCard('good'));

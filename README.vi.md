@@ -22,6 +22,7 @@ Tiện ích mở rộng đa trình duyệt (Manifest V3) hỗ trợ **Chrome, Mi
 - **Trên các trang web khác (tùy chọn, mặc định tắt)**: Gạch chân lỗi chính tả và ngữ pháp tiếng Anh khi bạn gõ (kiểm tra ngay trên máy), tô sáng từ đã lưu trên mọi trang và double-click vào từ bất kỳ để tra nghĩa.
 - **Giao diện tối ưu cho điện thoại (`m.youtube.com`)**: Dải phụ đề ngay dưới video khi cầm dọc + chế độ tràn màn hình (`⛶`) khi xoay ngang (thay cho iOS fullscreen), tap vào từ để tra nghĩa và luyện đọc `🎤` ngay trong popup trên iPhone Safari & Firefox Android.
 - **Đăng nhập & Đồng bộ đám mây**: Tùy chọn Đăng ký / Đăng nhập (`dual-subtitle-backend`) để tự động đồng bộ Sổ từ vựng (kèm tiến độ SRS & trạng thái xóa) và Transcript/bản dịch video YouTube giữa mọi thiết bị.
+- **Hướng dẫn**: Tự mở sau lần cài đầu tiên, và có trong Settings → Shortcuts & help. Giải thích từng tính năng theo từng bước, kèm đoạn phim ngắn, bằng tiếng Anh và tiếng Việt.
 
 ## Hỗ trợ đa trình duyệt & Cài đặt
 
