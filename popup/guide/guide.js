@@ -1,6 +1,7 @@
 (() => {
-  const { STORAGE_KEYS } = globalThis.DSL_CONSTANTS;
-  const { findGuideItems, splitBold, pickGuideLanguage } = globalThis.DSL_GUIDE_UTILS;
+  const { STORAGE_KEYS, mergeSettings } = globalThis.DSL_CONSTANTS;
+  const { setLanguage, translate } = globalThis.DSL_LANGUAGE;
+  const { findGuideItems, splitBold } = globalThis.DSL_GUIDE_UTILS;
   const topics = globalThis.DSL_GUIDE_TOPICS;
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -44,12 +45,15 @@
     return el;
   }
 
+  /** Buttons are written **Name** in English, and shown as in the popup. Keys keep their names. */
+  function nameButtons(text) {
+    return text.replace(/\*\*(.+?)\*\*/g, (_, name) => `**${translate(name)}**`);
+  }
+
   function createText(tag, className, text) {
     const el = createElement(tag, className);
-    for (const part of splitBold(text)) {
-      const piece = createElement(part.isBold ? 'strong' : 'span', '', part.text);
-      if (part.isBold) piece.lang = 'en';
-      el.append(piece);
+    for (const part of splitBold(nameButtons(text))) {
+      el.append(createElement(part.isBold ? 'strong' : 'span', '', part.text));
     }
     return el;
   }
@@ -121,7 +125,7 @@
 
   function renderItems() {
     const query = els.search.value.trim();
-    const items = query ? findGuideItems(topics, query, language) : getTopic().items;
+    const items = query ? findGuideItems(topics, query, language, nameButtons) : getTopic().items;
     els.topics.replaceChildren(
       ...topics.map((topic) =>
         createChoice(topic.title[language], !query && topic === getTopic(), () => showTopic(topic.id))
@@ -161,16 +165,18 @@
   }
 
   async function chooseLanguage(code) {
-    language = code;
+    language = setLanguage(code);
     render();
     focusChosen(els.languages);
-    await chrome.storage.local.set({ [STORAGE_KEYS.GUIDE_LANGUAGE]: code });
+    // The popup and the player follow
+    const { [STORAGE_KEYS.SETTINGS]: settings } = await chrome.storage.local.get(STORAGE_KEYS.SETTINGS);
+    await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: mergeSettings({ ...settings, uiLanguage: code }) });
   }
 
   async function start() {
-    const saved = await chrome.storage.local.get([STORAGE_KEYS.SETTINGS, STORAGE_KEYS.GUIDE_LANGUAGE]);
+    const saved = await chrome.storage.local.get(STORAGE_KEYS.SETTINGS);
     document.documentElement.dataset.theme = saved[STORAGE_KEYS.SETTINGS]?.theme || 'auto';
-    language = pickGuideLanguage(saved[STORAGE_KEYS.GUIDE_LANGUAGE], navigator.languages);
+    language = setLanguage(saved[STORAGE_KEYS.SETTINGS]?.uiLanguage);
     els.search.addEventListener('input', renderItems);
     window.addEventListener('hashchange', () => {
       renderItems();

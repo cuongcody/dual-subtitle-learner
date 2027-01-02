@@ -20,6 +20,7 @@
     highlightColor: '#45cb7c',
     bgColor: '#1a1a20',
     colorsVersion: 2, // colours saved without this may be old defaults
+    uiLanguage: 'auto', // 'auto' (follows the browser) | 'en' | 'vi'
     theme: 'auto', // 'auto' (follows the device) | 'light' | 'dark'
     bgOpacity: 86,
     translationProvider: 'microsoft', // 'microsoft' | 'free' | 'chrome_ai' | 'vps_claude' | 'vps_gemini' | 'gemini' | 'claude'
@@ -135,7 +136,6 @@
   const STORAGE_KEYS = {
     SETTINGS: 'dsl_settings',
     VOCABULARY: 'dsl_vocabulary',
-    GUIDE_LANGUAGE: 'dsl_guide_language',
     IPA_CACHE: 'dsl_ipa_cache',
     WORD_CONTEXT_CACHE: 'dsl_word_context_cache',
     VIDEO_CACHE: 'dsl_video_cache',

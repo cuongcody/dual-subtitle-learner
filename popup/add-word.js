@@ -1,5 +1,6 @@
 (() => {
   const { MESSAGE_TYPES } = globalThis.DSL_CONSTANTS;
+  const { translate } = globalThis.DSL_LANGUAGE;
   const { tokenizeSubtitle, MAX_GROUP_WORDS } = globalThis.DSL_TEXT_UTILS;
   const { requestBackground, isWordSaved } = globalThis.DSL_WORD_LOOKUP;
   const { buildMeaningEntry } = globalThis.DSL_WORD_MEANINGS;
@@ -112,12 +113,12 @@
       }
       const text = createElement('div', 'meaning-text');
       const head = createElement('div', 'vocab-meaning', meaning.meaning);
-      if (meaning.partOfSpeech) head.append(' ', createElement('span', 'part-of-speech', meaning.partOfSpeech));
+      if (meaning.partOfSpeech) head.append(' ', createElement('span', 'part-of-speech', translate(meaning.partOfSpeech)));
       text.append(head);
       if (meaning.explanation) text.append(createElement('div', '', meaning.explanation));
       if (meaning.example) text.append(createElement('div', 'meaning-example', `“${meaning.example}”`));
       if (meaning.exampleMeaning) text.append(createElement('div', 'field-note', meaning.exampleMeaning));
-      if (meaning.usedWith.length) text.append(createElement('div', 'field-note', `Often used with: ${meaning.usedWith.join(', ')}`));
+      if (meaning.usedWith.length) text.append(createElement('div', 'field-note', translate('Often used with: {words}', { words: meaning.usedWith.join(', ') })));
       row.append(text);
       return row;
     }
@@ -137,26 +138,26 @@
 
     function createSaveButton(found, targetLang, list) {
       const isReplacement = isWordSaved(host.getVocabulary(), found.word, targetLang);
-      const label = isReplacement ? 'Replace the saved meaning' : '+ Save to vocabulary';
+      const label = isReplacement ? translate('Replace the saved meaning') : translate('+ Save to vocabulary');
       const btn = createButton('btn-primary full-width', label, async () => {
         const picked = list.querySelector('input[name="new-word-meaning"]:checked');
         const entry = buildMeaningEntry(found, found.meanings[Number(picked?.value || 0)], targetLang);
         btn.disabled = true;
-        btn.textContent = 'Saving…';
+        btn.textContent = translate('Saving…');
         try {
           await requestBackground(MESSAGE_TYPES.SAVE_WORD, { ...entry, isReplacement });
-          btn.textContent = '✓ Saved';
+          btn.textContent = translate('✓ Saved');
           await host.refreshVocabulary();
         } catch {
           btn.disabled = false;
-          btn.textContent = 'Could not save. Try again';
+          btn.textContent = translate('Could not save. Try again');
         }
       });
       // Another choice can still be saved
       list.addEventListener('change', () => {
-        if (btn.textContent !== '✓ Saved') return;
+        if (btn.textContent !== translate('✓ Saved')) return;
         btn.disabled = false;
-        btn.textContent = 'Replace the saved meaning';
+        btn.textContent = translate('Replace the saved meaning');
       });
       return btn;
     }
@@ -167,14 +168,14 @@
         els.result.append(createSentenceWords(found.sentence));
         if (found.sentenceMeaning) els.result.append(createElement('p', 'write-translation', found.sentenceMeaning));
       }
-      if (found.aiError) showNote(`${found.aiError.replace(/\.$/, '')}. These are dictionary meanings.`);
-      else if (!found.isAi) showNote('For the meaning in your sentence and more details, choose Gemini or Claude under Settings, AI & translation.');
-      if (found.isSentenceUnused) showNote(`“${found.word}” is not in your sentence, so these are its usual meanings.`);
+      if (found.aiError) showNote(translate('{reason}. These are dictionary meanings.', { reason: translate(found.aiError).replace(/\.$/, '') }));
+      else if (!found.isAi) showNote(translate('For the meaning in your sentence and more details, choose Gemini or Claude under Settings, AI & translation.'));
+      if (found.isSentenceUnused) showNote(translate('“{word}” is not in your sentence, so these are its usual meanings.', { word: found.word }));
       const card = createElement('section', 'vocab-card');
-      card.setAttribute('aria-label', `Meanings of ${found.word}`);
+      card.setAttribute('aria-label', translate('Meanings of {word}', { word: found.word }));
       const list = createElement('div', 'meaning-list');
       list.setAttribute('role', hasChoice ? 'radiogroup' : 'group');
-      list.setAttribute('aria-label', hasChoice ? 'Choose the meaning to save' : 'Meaning');
+      list.setAttribute('aria-label', hasChoice ? translate('Choose the meaning to save') : translate('Meaning'));
       list.append(...found.meanings.map((meaning, index) => createMeaning(meaning, index, hasChoice)));
       card.append(createHeading(found), list, createSaveButton(found, targetLang, list));
       els.result.append(card);
@@ -182,7 +183,7 @@
 
     function showSentence({ sentence, sentenceMeaning }) {
       els.result.append(createSentenceWords(sentence), createElement('p', 'write-translation', sentenceMeaning));
-      showNote('Press a word to look it up, or drag over several.');
+      showNote(translate('Press a word to look it up, or drag over several.'));
     }
 
     async function lookUp() {
@@ -191,12 +192,12 @@
       const { targetLang } = host.getSettings();
       clearResult();
       if (!word && !sentence) {
-        showNote('Write a word or a sentence first.', true);
+        showNote(translate('Write a word or a sentence first.'), true);
         els.word.focus();
         return;
       }
       const id = requestId;
-      showNote('Looking up…');
+      showNote(translate('Looking up…'));
       try {
         const found = await requestBackground(MESSAGE_TYPES.LOOKUP_MEANINGS, { word, sentence, targetLang });
         if (id !== requestId) return;

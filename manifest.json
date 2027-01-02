@@ -59,6 +59,8 @@
       ],
       "js": [
         "shared/constants.js",
+        "shared/texts-vi.js",
+        "shared/language.js",
         "shared/text-utils.js",
         "shared/practice-utils.js",
         "shared/word-stress.js",

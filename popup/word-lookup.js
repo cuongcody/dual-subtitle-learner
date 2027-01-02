@@ -1,10 +1,11 @@
 (() => {
   const { MESSAGE_TYPES } = globalThis.DSL_CONSTANTS;
+  const { translate } = globalThis.DSL_LANGUAGE;
   const { createWordCard, buildVocabularyEntry } = globalThis.DSL_WORD_CARD;
 
   async function requestBackground(type, payload) {
     const res = await chrome.runtime.sendMessage({ type, payload });
-    if (!res?.ok) throw new Error(res?.error || 'Something went wrong. Try again.');
+    if (!res?.ok) throw new Error(translate(res?.error || 'Something went wrong. Try again.'));
     return res.data;
   }
 
@@ -46,7 +47,7 @@
         slot.replaceChildren(createWordCard({ word, theme: host.getSettings().theme, onSpeak, onClose, ...options }));
       };
 
-      showCard({ status: 'Looking up…' });
+      showCard({ status: translate('Looking up…') });
       try {
         const info = await requestBackground(MESSAGE_TYPES.LOOKUP_WORD, {
           word,

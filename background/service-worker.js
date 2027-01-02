@@ -18,6 +18,7 @@ const DEFAULT_SETTINGS = {
   targetColor: '#45cb7c',
   highlightColor: '#45cb7c',
   bgColor: '#1a1a20',
+  uiLanguage: 'auto',
   theme: 'auto',
   bgOpacity: 86,
   translationProvider: 'microsoft',
@@ -2227,6 +2228,8 @@ async function updatePageToolsRegistration() {
       excludeMatches: ['https://www.youtube.com/*', 'https://m.youtube.com/*'],
       js: [
         'shared/constants.js',
+        'shared/texts-vi.js',
+        'shared/language.js',
         'shared/text-utils.js',
         'shared/writing-utils.js',
         'shared/word-stress.js',
@@ -2287,6 +2290,7 @@ async function getPageToolsConfig() {
     isHighlightOn: settings.pageHighlightEnabled,
     targetLang: settings.targetLang,
     theme: settings.theme,
+    uiLanguage: settings.uiLanguage,
     words: vocabulary.slice(0, MAX_PAGE_WORDS).map((item) => item.word),
     // Only these count as saved: a word can be saved once per target language
     savedWords: savedWords.map((item) => item.normalized)

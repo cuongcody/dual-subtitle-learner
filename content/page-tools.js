@@ -1,5 +1,6 @@
 (() => {
   const { MESSAGE_TYPES } = globalThis.DSL_CONSTANTS;
+  const { setLanguage, translate } = globalThis.DSL_LANGUAGE;
   const { buildVocabularyPattern, getSentenceAt } = globalThis.DSL_WRITING_UTILS;
   const { createWordCard, buildVocabularyEntry } = globalThis.DSL_WORD_CARD;
   const { createPageLayer } = globalThis.DSL_PAGE_LAYER;
@@ -34,10 +35,10 @@
     // After an extension update this page still runs the old script, which can no longer talk to it
     if (!chrome.runtime?.id) {
       stopPageTools();
-      throw new Error('The extension was updated.');
+      throw new Error(translate('The extension was updated.'));
     }
     const res = await chrome.runtime.sendMessage({ type, payload });
-    if (!res?.ok) throw new Error(res?.error || 'Something went wrong. Try again.');
+    if (!res?.ok) throw new Error(translate(res?.error || 'Something went wrong. Try again.'));
     return res.data;
   }
 
@@ -184,7 +185,7 @@
     const { word, range } = selected;
     const anchor = { element: range.startContainer.parentElement, box: range.getBoundingClientRect() };
     const contextSentence = getSentenceAround(range);
-    showWordCard(anchor, { word, status: 'Looking up…', onSpeak: () => speakWord(word) });
+    showWordCard(anchor, { word, status: translate('Looking up…'), onSpeak: () => speakWord(word) });
     try {
       const info = await requestBackground(MESSAGE_TYPES.LOOKUP_WORD, { word, targetLang: config.targetLang });
       if (id !== lookupId) return;
@@ -214,6 +215,7 @@
     const isWordListChanged = nextConfig.words.join('\n') !== config.words.join('\n');
     const isHighlightChanged = nextConfig.isHighlightOn !== config.isHighlightOn;
     config = nextConfig;
+    setLanguage(config.uiLanguage);
 
     if (config.isCheckerOn) {
       stopChecker ??= startWritingChecker({

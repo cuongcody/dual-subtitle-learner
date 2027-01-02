@@ -5,12 +5,12 @@
   }
 
   /** The features whose title, steps or note have every word of the search. */
-  function findGuideItems(topics, query, language) {
+  function findGuideItems(topics, query, language, nameButtons = (text) => text) {
     const words = createSearchText([query]).trim().split(/\s+/);
     return topics
       .flatMap((topic) => topic.items)
       .filter(({ title, steps, note }) => {
-        const text = createSearchText([title[language], ...steps[language], note?.[language] || '']);
+        const text = createSearchText([title[language], ...steps[language], note?.[language] || ''].map(nameButtons));
         return words.every((word) => text.includes(word));
       });
   }
@@ -23,12 +23,7 @@
       .filter((part) => part.text);
   }
 
-  function pickGuideLanguage(saved, browserLanguages) {
-    if (saved === 'en' || saved === 'vi') return saved;
-    return browserLanguages.some((language) => language.startsWith('vi')) ? 'vi' : 'en';
-  }
-
-  const api = { findGuideItems, splitBold, pickGuideLanguage };
+  const api = { findGuideItems, splitBold };
   globalThis.DSL_GUIDE_UTILS = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -1,4 +1,5 @@
 (() => {
+  const { translate } = globalThis.DSL_LANGUAGE;
   const MAX_DICT_ENTRIES = 3;
   const CARD_STYLES = `
     :host {
@@ -97,27 +98,27 @@
     const row = document.createElement('div');
     row.className = 'entry';
     if (entry.partOfSpeech) {
-      row.append(createTextElement('span', 'part-of-speech', entry.partOfSpeech));
+      row.append(createTextElement('span', 'part-of-speech', translate(entry.partOfSpeech)));
     }
     row.append(entry.terms.join(', '));
     return row;
   }
 
   function createSaveButton(word, isSaved, onSave) {
-    const btn = createButton('save-btn', '+ Save to vocabulary', `Save ${word} to vocabulary`, async () => {
+    const btn = createButton('save-btn', translate('+ Save to vocabulary'), translate('Save {word} to vocabulary', { word }), async () => {
       btn.disabled = true;
-      btn.textContent = 'Saving…';
+      btn.textContent = translate('Saving…');
       if (await onSave()) {
         showSaved();
         return;
       }
       btn.disabled = false;
-      btn.textContent = 'Could not save. Try again';
+      btn.textContent = translate('Could not save. Try again');
     });
     const showSaved = () => {
       btn.disabled = true;
-      btn.textContent = '✓ Saved';
-      btn.setAttribute('aria-label', `${word} is saved`);
+      btn.textContent = translate('✓ Saved');
+      btn.setAttribute('aria-label', translate('{word} is saved', { word }));
     };
     if (isSaved) showSaved();
     return btn;
@@ -136,7 +137,7 @@
     const card = document.createElement('div');
     card.className = 'card';
     card.setAttribute('role', 'dialog');
-    card.setAttribute('aria-label', `Meaning of ${word}`);
+    card.setAttribute('aria-label', translate('Meaning of {word}', { word }));
 
     const title = document.createElement('div');
     title.className = 'title';
@@ -147,8 +148,8 @@
     header.className = 'header';
     header.append(
       title,
-      createButton('icon-btn', '🔊', `Pronounce ${word}`, onSpeak),
-      createButton('icon-btn', '×', 'Close', onClose)
+      createButton('icon-btn', '🔊', translate('Pronounce {word}', { word }), onSpeak),
+      createButton('icon-btn', '×', translate('Close'), onClose)
     );
     card.append(header);
 

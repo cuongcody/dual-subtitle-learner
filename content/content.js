@@ -2,6 +2,7 @@
   if (globalThis.__DSL_CONTENT_LOADED__) return;
   globalThis.__DSL_CONTENT_LOADED__ = true;
 
+  const { getLanguage, setLanguage, translate } = globalThis.DSL_LANGUAGE;
   const { DEFAULT_SETTINGS, STORAGE_KEYS, MESSAGE_TYPES, mergeSettings } = globalThis.DSL_CONSTANTS;
   const {
     MAX_GROUP_WORDS,
@@ -1364,6 +1365,7 @@
       ]);
       state.isSignedIn = Boolean(data[STORAGE_KEYS.SYNC_AUTH]?.token);
       state.settings = mergeSettings(data[STORAGE_KEYS.SETTINGS]);
+      setLanguage(state.settings.uiLanguage);
       const vocab = Array.isArray(data[STORAGE_KEYS.VOCABULARY]) ? data[STORAGE_KEYS.VOCABULARY] : [];
       state.savedWords = new Set(vocab.map((v) => v.normalized || String(v.word || '').toLowerCase()));
 
@@ -1396,8 +1398,8 @@
         state.settings.enabled ? 'true' : 'false'
       );
       state.playerToggleBtn.title = state.settings.enabled
-        ? 'Dual Subtitles: ON (Click to disable)'
-        : 'Dual Subtitles: OFF (Click to enable)';
+        ? translate('Dual Subtitles: ON (Click to disable)')
+        : translate('Dual Subtitles: OFF (Click to enable)');
     }
     if (state.mobilePillBtn) {
       state.mobilePillBtn.classList.toggle('is-active', Boolean(state.settings.enabled));
@@ -1419,7 +1421,7 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'ytp-button dsl-player-btn';
-    btn.setAttribute('aria-label', 'Toggle Dual Subtitles');
+    btn.setAttribute('aria-label', translate('Toggle Dual Subtitles'));
 
     const badge = document.createElement('span');
     badge.className = 'dsl-player-btn-badge';
@@ -1452,6 +1454,16 @@
     syncPlayerToggleButton();
   }
 
+  /** Draws the controls again, in another language. */
+  function remountOverlay() {
+    if (!state.playerEl || !state.hostEl) return;
+    closeWordPopover();
+    state.hostEl.remove();
+    state.hostEl = null;
+    state.lastRenderedSourceText = '';
+    mountOverlay(state.playerEl);
+  }
+
   function mountOverlay(playerEl) {
     if (state.hostEl && state.hostEl.parentElement === playerEl) {
       return;
@@ -1477,7 +1489,7 @@
     const dragHandle = document.createElement('div');
     dragHandle.className = 'dsl-drag-handle';
     dragHandle.textContent = '⋮⋮';
-    dragHandle.title = 'Drag to move subtitles (Double-click to reset)';
+    dragHandle.title = translate('Drag to move subtitles (Double-click to reset)');
     setupSubtitleDrag(dragHandle, stage);
 
     const sourceLine = document.createElement('div');
@@ -1501,16 +1513,16 @@
     loopBtn.type = 'button';
     loopBtn.className = 'dsl-ctrl-btn';
     loopBtn.textContent = '🔁';
-    loopBtn.title = 'Loop this line (R)';
-    loopBtn.setAttribute('aria-label', 'Loop current line');
+    loopBtn.title = translate('Loop this line (R)');
+    loopBtn.setAttribute('aria-label', translate('Loop current line'));
     loopBtn.addEventListener('click', () => toggleLoopLine());
 
     const speedBtn = document.createElement('button');
     speedBtn.type = 'button';
     speedBtn.className = 'dsl-ctrl-btn';
     speedBtn.textContent = '1×';
-    speedBtn.title = 'Playback speed';
-    speedBtn.setAttribute('aria-label', 'Change playback speed');
+    speedBtn.title = translate('Playback speed');
+    speedBtn.setAttribute('aria-label', translate('Change playback speed'));
     speedBtn.addEventListener('click', () => cyclePlaybackSpeed());
 
     practiceControls.append(loopBtn, speedBtn);
@@ -1521,8 +1533,8 @@
       micBtn.type = 'button';
       micBtn.className = 'dsl-ctrl-btn';
       micBtn.textContent = '🎤';
-      micBtn.title = 'Say this line and get a score';
-      micBtn.setAttribute('aria-label', 'Practise speaking this line');
+      micBtn.title = translate('Say this line and get a score');
+      micBtn.setAttribute('aria-label', translate('Practise speaking this line'));
       micBtn.addEventListener('click', () => startSpeakingPractice());
       practiceControls.append(micBtn);
     }
@@ -1542,7 +1554,7 @@
     popover.className = 'dsl-popover';
     popover.hidden = true;
     popover.setAttribute('role', 'dialog');
-    popover.setAttribute('aria-label', 'Word dictionary');
+    popover.setAttribute('aria-label', translate('Word dictionary'));
 
     // Prevent clicks inside our subtitle box or popover from toggling YouTube play/pause
     box.addEventListener('click', (e) => e.stopPropagation());
@@ -1579,7 +1591,7 @@
     helpBtn.type = 'button';
     helpBtn.className = 'dsl-help-pill';
     helpBtn.textContent = '?';
-    helpBtn.setAttribute('aria-label', 'Watchword CC shortcuts');
+    helpBtn.setAttribute('aria-label', translate('Watchword CC shortcuts'));
     helpBtn.addEventListener('click', (event) => {
       event.stopPropagation();
       helpWrap.classList.toggle('is-open');
@@ -1591,27 +1603,27 @@
 
     const helpTitle = document.createElement('div');
     helpTitle.className = 'dsl-tt-title';
-    helpTitle.textContent = 'Shortcuts & Controls';
+    helpTitle.textContent = translate('Shortcuts & Controls');
 
     const helpList = document.createElement('ul');
     helpList.className = 'dsl-help-list';
     const shortcutRows = SpeechRecognitionCtor
       ? [
-          ['Click word', 'Highlight & speak word'],
-          ['Double-click', 'Look up & 🧠 Grammar'],
-          ['Drag over words', 'Look up a phrase (or Shift + Click)'],
-          ['R', 'Loop current line (🔁)'],
-          ['A / S / D', 'Prev / Repeat / Next line'],
-          ['V', 'Reveal blurred line'],
-          ['Hover subs', '🔁 Loop · 1× Speed · 🎤 Line']
+          [translate('Click word'), translate('Highlight & speak word')],
+          [translate('Double-click'), translate('Look up & 🧠 Grammar')],
+          [translate('Drag over words'), translate('Look up a phrase (or Shift + Click)')],
+          ['R', translate('Loop current line (🔁)')],
+          ['A / S / D', translate('Prev / Repeat / Next line')],
+          ['V', translate('Reveal blurred line')],
+          [translate('Hover subs'), translate('🔁 Loop · 1× Speed · 🎤 Line')]
         ]
       : [
-          ['Click word', 'Look up & 🧠 Grammar'],
-          ['Drag over words', 'Look up a phrase (or Shift + Click)'],
-          ['R', 'Loop current line (🔁)'],
-          ['A / S / D', 'Prev / Repeat / Next line'],
-          ['V', 'Reveal blurred line'],
-          ['Hover subs', '🔁 Loop · 1× Speed']
+          [translate('Click word'), translate('Look up & 🧠 Grammar')],
+          [translate('Drag over words'), translate('Look up a phrase (or Shift + Click)')],
+          ['R', translate('Loop current line (🔁)')],
+          ['A / S / D', translate('Prev / Repeat / Next line')],
+          ['V', translate('Reveal blurred line')],
+          [translate('Hover subs'), translate('🔁 Loop · 1× Speed')]
         ];
 
     for (const [keyLabel, descLabel] of shortcutRows) {
@@ -1636,7 +1648,7 @@
     const progressBtn = document.createElement('button');
     progressBtn.type = 'button';
     progressBtn.className = 'dsl-progress-pill';
-    progressBtn.setAttribute('aria-label', 'Subtitle pre-translation progress');
+    progressBtn.setAttribute('aria-label', translate('Subtitle pre-translation progress'));
 
     const svgNS = 'http://www.w3.org/2000/svg';
     const svg = document.createElementNS(svgNS, 'svg');
@@ -1682,7 +1694,7 @@
 
     const ttTitle = document.createElement('div');
     ttTitle.className = 'dsl-tt-title';
-    ttTitle.textContent = 'Subtitle Pre-Translation';
+    ttTitle.textContent = translate('Subtitle Pre-Translation');
 
     const ttMeta = document.createElement('div');
     ttMeta.className = 'dsl-tt-meta';
@@ -1690,11 +1702,11 @@
     const ttDesc = document.createElement('div');
     ttDesc.className = 'dsl-tt-desc';
     ttDesc.textContent =
-      'Translates upcoming lines ahead of playback for instant 0ms dual subtitles (continues even while paused).';
+      translate('Translates upcoming lines ahead of playback for instant 0ms dual subtitles (continues even while paused).');
 
     const ttHint = document.createElement('div');
     ttHint.className = 'dsl-tt-hint';
-    ttHint.textContent = 'Click this ring to pause or resume background translation.';
+    ttHint.textContent = translate('Click this ring to pause or resume background translation.');
 
     tooltip.append(ttTitle, ttMeta, ttDesc, ttHint);
     progressWrap.append(progressBtn, tooltip);
@@ -1816,7 +1828,7 @@
     path.setAttribute('stroke-linejoin', 'round');
     svg.appendChild(path);
     btn.replaceChildren(svg);
-    btn.title = isFill ? 'Exit fill screen' : 'Fill the screen';
+    btn.title = isFill ? translate('Exit fill screen') : translate('Fill the screen');
     btn.setAttribute('aria-label', btn.title);
   }
 
@@ -1927,7 +1939,7 @@
         state.lastRenderedSourceText = '';
       }
       applySubtitleOffset();
-      showToast('Subtitle position reset');
+      showToast(translate('Subtitle position reset'));
       try {
         await chrome.storage.local.set({ [STORAGE_KEYS.SETTINGS]: state.settings });
       } catch {
@@ -2148,8 +2160,8 @@
           btn.dataset.word = token.text;
           btn.dataset.normalized = token.normalized;
           const isClickToPractise = SpeechRecognitionCtor && !IS_PHONE_SITE;
-          const lookupHint = IS_PHONE_SITE ? 'Tap to look up word' : 'Click to look up word';
-          btn.title = isClickToPractise ? 'Click: practise speaking · Double-click: look up word' : lookupHint;
+          const lookupHint = IS_PHONE_SITE ? translate('Tap to look up word') : translate('Click to look up word');
+          btn.title = isClickToPractise ? translate('Click: practise speaking · Double-click: look up word') : lookupHint;
           btn.addEventListener('click', (event) => {
             event.stopPropagation();
             if (Date.now() - state.wordDraggedAt < CLICK_AFTER_DRAG_MS) return;
@@ -2728,10 +2740,10 @@
     state.progressEl.hidden = false;
     state.progressEl.classList.remove('is-done', 'is-working', 'is-paused');
     state.progressRingEl.setAttribute('stroke-dashoffset', String((2 * Math.PI * 9.5 * 0.7).toFixed(2)));
-    state.progressTextEl.textContent = 'Loading subtitles';
-    state.progressTooltipTitleEl.textContent = 'Loading Subtitles…';
-    state.progressTooltipMetaEl.textContent = 'Waiting for YouTube to send the subtitles of this video';
-    state.progressTooltipHintEl.textContent = 'Translation starts as soon as they are here.';
+    state.progressTextEl.textContent = translate('Loading subtitles');
+    state.progressTooltipTitleEl.textContent = translate('Loading Subtitles…');
+    state.progressTooltipMetaEl.textContent = translate('Waiting for YouTube to send the subtitles of this video');
+    state.progressTooltipHintEl.textContent = translate('Translation starts as soon as they are here.');
   }
 
   function updateTranslationProgressUI() {
@@ -2771,7 +2783,7 @@
     state.progressRingEl.setAttribute('stroke-dashoffset', String(offset.toFixed(2)));
     const prefix = state.prefetchPausedByUser && pct < 100 ? '⏸ ' : useAi ? '✦ ' : '';
     // Stays for as long as the free translation does, also after the message is gone
-    const suffix = state.sessionAiFallback ? ' · Microsoft, not AI' : '';
+    const suffix = state.sessionAiFallback ? translate(' · Microsoft, not AI') : '';
     state.progressTextEl.textContent = `${prefix}${pct}%${suffix}`;
 
     const provider = state.settings.translationProvider || 'microsoft';
@@ -2784,31 +2796,31 @@
             ? 'Claude AI'
             : 'Gemini AI'
       : state.sessionAiFallback
-        ? `${state.sessionAiFallbackReason}. Microsoft Translate is used until it works again`
+        ? translate('{reason}. Microsoft Translate is used until it works again', { reason: translateAiFailure(state.sessionAiFallbackReason) })
         : provider === 'microsoft'
-          ? 'Microsoft Translate (Free)'
+          ? translate('Microsoft Translate (Free)')
           : provider === 'chrome_ai'
-            ? 'Chrome Built-in AI (Offline)'
-            : 'Google Translate (Free)';
+            ? translate('Chrome Built-in AI (Offline)')
+            : translate('Google Translate (Free)');
 
     if (state.progressTooltipTitleEl) {
       state.progressTooltipTitleEl.textContent =
         pct >= 100
-          ? 'All Subtitles Pre-Translated'
+          ? translate('All Subtitles Pre-Translated')
           : state.prefetchPausedByUser
-            ? 'Background Translation Paused'
-            : 'Pre-Translating Subtitles…';
+            ? translate('Background Translation Paused')
+            : translate('Pre-Translating Subtitles…');
     }
     if (state.progressTooltipMetaEl) {
-      state.progressTooltipMetaEl.textContent = `${engineLabel} · ${translatedCount} / ${total} lines (${pct}%)`;
+      state.progressTooltipMetaEl.textContent = `${engineLabel} · ${translate('{done} of {total} lines', { done: translatedCount, total })} (${pct}%)`;
     }
     if (state.progressTooltipHintEl) {
       state.progressTooltipHintEl.textContent =
         pct >= 100
-          ? '100% cached — instant 0ms playback & scrubbing.'
+          ? translate('100% cached — instant 0ms playback & scrubbing.')
           : state.prefetchPausedByUser
-            ? 'Click this ring to resume background translation.'
-            : 'Click this ring anytime to pause background translation.';
+            ? translate('Click this ring to resume background translation.')
+            : translate('Click this ring anytime to pause background translation.');
     }
   }
 
@@ -2877,7 +2889,11 @@
   function startAiFallback(reason) {
     state.sessionAiFallback = true;
     state.sessionAiFallbackReason = describeAiFailure(state.settings.translationProvider, reason);
-    showNotice(`${state.sessionAiFallbackReason}. Using Microsoft Translate until it works again.`);
+    showNotice(
+      translate('{reason}. Using Microsoft Translate until it works again.', {
+        reason: translateAiFailure(state.sessionAiFallbackReason)
+      })
+    );
     updateTranslationProgressUI();
     scheduleAiRetry();
   }
@@ -2925,7 +2941,7 @@
       if (translated) setCache(getCacheKey(cue.text, 'ai'), translated);
     }
     resetAiFallback();
-    showToast(`${getAiName()} is translating again`, 4000);
+    showToast(translate('{name} is translating again', { name: getAiName() }), 4000);
     logEvent('info', 'ai-recovered', `${getAiName()} is translating again`);
     const current = findCachedTranslation(state.currentSourceText);
     if (current) {
@@ -2938,6 +2954,12 @@
     triggerPrefetchAroundCurrentTime();
   }
 
+  /** "Claude is overloaded" is known as "{name} is overloaded". */
+  function translateAiFailure(reason) {
+    const name = /^(Claude|Gemini) /.exec(reason)?.[1];
+    return name ? translate(reason.replace(name, '{name}'), { name }) : translate(reason);
+  }
+
   function getAiName() {
     return state.settings.translationProvider.includes('claude') ? 'Claude' : 'Gemini';
   }
@@ -2947,9 +2969,12 @@
     const provider = state.settings.translationProvider || 'microsoft';
     const isAiChosen = ['gemini', 'claude', 'vps_gemini', 'vps_claude'].includes(provider);
     if (!isAiChosen || state.settings.aiScope === 'lookup_only' || hasAi() || !state.settings.showTranslation) return;
-    const need = provider.startsWith('vps_') ? 'you to sign in under Account & sync' : 'an API key in Settings';
-    showNotice(`${getAiName()} needs ${need}. Using Microsoft Translate.`);
-    logEvent('warning', 'ai-not-set-up', `${getAiName()} needs ${need}`);
+    const problem = provider.startsWith('vps_')
+      ? '{name} needs you to sign in under Account & sync'
+      : '{name} needs an API key in Settings';
+    const reason = translate(problem, { name: getAiName() });
+    showNotice(translate('{reason}. Using Microsoft Translate until it works again.', { reason }));
+    logEvent('warning', 'ai-not-set-up', problem.replace('{name}', getAiName()));
   }
 
   async function prefetchWindow(windowIndex) {
@@ -3081,7 +3106,7 @@
       const loopAction = getLoopAction(currentTime, state.loopCue);
       if (loopAction === 'stop') {
         setLoopCue(null);
-        showToast('🔁 Loop off');
+        showToast(translate('🔁 Loop off'));
       } else if (loopAction === 'seek' && !state.videoEl.paused) {
         state.videoEl.currentTime = state.loopCue.start + 0.02;
         return true;
@@ -3099,7 +3124,7 @@
     ) {
       state.shadowPausedCueId = cue.id;
       state.videoEl.pause();
-      showToast('⏸ Shadowing pause — Space to continue, S to repeat');
+      showToast(translate('⏸ Shadowing pause — Space to continue, S to repeat'));
     }
 
     triggerPrefetchAroundCurrentTime();
@@ -3202,10 +3227,10 @@
     const reason = describeRefusal(status);
     logEvent('warning', 'subtitles-refused', reason, { status, isSavedCopyShown: cues.length > 0 });
     if (cues.length) {
-      showNotice(`${reason}. Showing your saved copy.`);
+      showNotice(translate('{reason}. Showing your saved copy.', { reason: translate(reason) }));
       await useTimeline(currentVid, cues);
     } else {
-      showNotice(`${reason}. Try again later.`);
+      showNotice(translate('{reason}. Try again later.', { reason: translate(reason) }));
     }
   }
 
@@ -3430,8 +3455,8 @@
     btn.type = 'button';
     btn.className = 'dsl-icon-btn';
     btn.textContent = '🎤';
-    btn.title = 'Hear the speaker, then say this word';
-    btn.setAttribute('aria-label', 'Practise saying this word');
+    btn.title = translate('Hear the speaker, then say this word');
+    btn.setAttribute('aria-label', translate('Practise saying this word'));
     btn.addEventListener('click', (event) => {
       event.stopPropagation();
       // Stay paused: the speaker clip plays next and parks on the word
@@ -3491,13 +3516,13 @@
     closeBtn.type = 'button';
     closeBtn.className = 'dsl-icon-btn';
     closeBtn.textContent = '×';
-    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.setAttribute('aria-label', translate('Close'));
     closeBtn.addEventListener('click', closeWordPopover);
     loadingHeader.append(wordEl, closeBtn);
 
     const statusEl = document.createElement('div');
     statusEl.className = 'dsl-pop-status';
-    statusEl.textContent = 'Looking up meaning & context…';
+    statusEl.textContent = translate('Looking up meaning & context…');
 
     state.popoverEl.append(loadingHeader, statusEl);
     positionPopover(anchorEl);
@@ -3525,7 +3550,7 @@
     const isStillOpen = () => seq === state.lookupSeq && state.popoverOpen;
 
     if (!response?.ok || !response.data) {
-      if (isStillOpen()) statusEl.textContent = 'Unable to look up this word right now. Please try again.';
+      if (isStillOpen()) statusEl.textContent = translate('Unable to look up this word right now. Please try again.');
       return;
     }
 
@@ -3580,7 +3605,7 @@
 
     const badge = document.createElement('div');
     badge.className = 'dsl-ai-badge';
-    badge.textContent = result.provider === 'claude' ? 'Claude Grammar' : 'Gemini Grammar';
+    badge.textContent = result.provider === 'claude' ? translate('Claude Grammar') : translate('Gemini Grammar');
     box.appendChild(badge);
 
     if (result.structure) {
@@ -3621,12 +3646,12 @@
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'dsl-grammar-btn';
-    btn.textContent = '🧠 Explain grammar';
+    btn.textContent = translate('🧠 Explain grammar');
 
     btn.addEventListener('click', async () => {
       const seq = state.lookupSeq;
       btn.disabled = true;
-      btn.textContent = 'Explaining…';
+      btn.textContent = translate('Explaining…');
       containerEl.querySelector('.dsl-grammar-error')?.remove();
 
       const res = await sendMessage(MESSAGE_TYPES.EXPLAIN_GRAMMAR, {
@@ -3652,10 +3677,10 @@
         positionPopover(anchorEl);
       } else {
         btn.disabled = false;
-        btn.textContent = '🧠 Explain grammar';
+        btn.textContent = translate('🧠 Explain grammar');
         const errEl = document.createElement('div');
         errEl.className = 'dsl-grammar-error';
-        errEl.textContent = `Couldn't explain: ${res?.error || 'unknown error'}`;
+        errEl.textContent = translate("Couldn't explain: {reason}", { reason: translate(res?.error || 'unknown error') });
         containerEl.appendChild(errEl);
         positionPopover(anchorEl);
       }
@@ -3670,7 +3695,7 @@
 
     const badge = document.createElement('div');
     badge.className = 'dsl-ai-badge';
-    badge.textContent = aiContext.provider === 'claude' ? 'Claude Context' : 'Gemini Context';
+    badge.textContent = aiContext.provider === 'claude' ? translate('Claude Context') : translate('Gemini Context');
     box.appendChild(badge);
 
     if (aiContext.phrase) {
@@ -3721,8 +3746,8 @@
     speakBtn.type = 'button';
     speakBtn.className = 'dsl-icon-btn';
     speakBtn.textContent = '🔊';
-    speakBtn.title = 'Pronounce';
-    speakBtn.setAttribute('aria-label', 'Pronounce word');
+    speakBtn.title = translate('Pronounce');
+    speakBtn.setAttribute('aria-label', translate('Pronounce word'));
     speakBtn.addEventListener('click', () => {
       speakWord(info.word, info.audioUrl, info.detectedLang || 'en-US');
     });
@@ -3731,8 +3756,8 @@
     closeBtn.type = 'button';
     closeBtn.className = 'dsl-icon-btn';
     closeBtn.textContent = '×';
-    closeBtn.title = 'Close (Esc)';
-    closeBtn.setAttribute('aria-label', 'Close');
+    closeBtn.title = translate('Close (Esc)');
+    closeBtn.setAttribute('aria-label', translate('Close'));
     closeBtn.addEventListener('click', closeWordPopover);
 
     topActions.append(speakBtn);
@@ -3756,7 +3781,7 @@
     if (isAiPending) {
       const pendingEl = document.createElement('div');
       pendingEl.className = 'dsl-pop-status';
-      pendingEl.textContent = 'Checking the meaning in this sentence…';
+      pendingEl.textContent = translate('Checking the meaning in this sentence…');
       aiSlot.appendChild(pendingEl);
     }
     state.popoverEl.append(meaningEl, aiSlot);
@@ -3770,7 +3795,7 @@
         if (entry.partOfSpeech) {
           const tag = document.createElement('span');
           tag.className = 'dsl-pos-tag';
-          tag.textContent = entry.partOfSpeech;
+          tag.textContent = translate(entry.partOfSpeech);
           row.appendChild(tag);
         }
         row.appendChild(document.createTextNode(entry.terms.join(', ')));
@@ -3787,7 +3812,7 @@
       if (matchingDefinition.partOfSpeech) {
         const tag = document.createElement('span');
         tag.className = 'dsl-pos-tag';
-        tag.textContent = matchingDefinition.partOfSpeech;
+        tag.textContent = translate(matchingDefinition.partOfSpeech);
         defEl.appendChild(tag);
       }
       defEl.appendChild(document.createTextNode(matchingDefinition.definition));
@@ -3801,7 +3826,7 @@
 
       const ctxLabel = document.createElement('div');
       ctxLabel.className = 'dsl-pop-context-label';
-      ctxLabel.textContent = 'Video Context';
+      ctxLabel.textContent = translate('Video Context');
 
       const ctxSrc = document.createElement('div');
       ctxSrc.className = 'dsl-pop-context-src';
@@ -3833,9 +3858,9 @@
       saveBtn.classList.toggle('is-saved', isSaved);
       saveBtn.textContent = isSaved
         ? autoSaved
-          ? '✓ Auto-saved to Vocabulary (Click to remove)'
-          : '✓ Saved (Click to remove)'
-        : '+ Save to Vocabulary';
+          ? translate('✓ Auto-saved to Vocabulary (Click to remove)')
+          : translate('✓ Saved (Click to remove)')
+        : translate('+ Save to Vocabulary');
     };
     syncSaveBtn();
 
@@ -4006,7 +4031,7 @@
     state.videoEl.playbackRate = nextRate;
     state.isSpeedSetByExtension = true;
     syncSpeedButton();
-    showToast(`Speed ${formatPlaybackRate(nextRate)}`);
+    showToast(translate('Speed {rate}', { rate: formatPlaybackRate(nextRate) }));
   }
 
   function setLoopCue(cue) {
@@ -4183,28 +4208,28 @@
     const listenBtn = document.createElement('button');
     listenBtn.type = 'button';
     listenBtn.className = 'dsl-ctrl-btn';
-    listenBtn.textContent = practiceClip?.isApproximate ? '🔊 Listen ≈' : '🔊 Listen';
+    listenBtn.textContent = practiceClip?.isApproximate ? translate('🔊 Listen ≈') : translate('🔊 Listen');
     listenBtn.title = practiceClip?.isApproximate
-      ? "Replay the speaker — approximate: this video's captions have no per-word timing"
-      : 'Replay how the speaker pronounced this';
+      ? translate("Replay the speaker — approximate: this video's captions have no per-word timing")
+      : translate('Replay how the speaker pronounced this');
     listenBtn.hidden = !practiceClip;
     listenBtn.addEventListener('click', () => {
       if (!practiceClip) return;
-      showToast(practiceText ? `🔊 Listening to "${practiceText}"…` : '🔊 Replaying line…');
+      showToast(practiceText ? translate('🔊 Listening to "{text}"…', { text: practiceText }) : translate('🔊 Replaying line…'));
       playSpeakerClip(practiceClip, null, practiceWordIdx);
     });
 
     const retryBtn = document.createElement('button');
     retryBtn.type = 'button';
     retryBtn.className = 'dsl-ctrl-btn';
-    retryBtn.textContent = '↻ Try again';
+    retryBtn.textContent = translate('↻ Try again');
     retryBtn.addEventListener('click', () => startSpeakingPractice(practiceText, practiceWordIdx, practiceClip, false));
 
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'dsl-ctrl-btn';
     closeBtn.textContent = '×';
-    closeBtn.setAttribute('aria-label', 'Close score');
+    closeBtn.setAttribute('aria-label', translate('Close score'));
     closeBtn.addEventListener('click', () => hideScorePanel());
 
     head.append(badge, listenBtn, retryBtn, closeBtn);
@@ -4220,7 +4245,7 @@
 
     const heardRow = document.createElement('div');
     heardRow.className = 'dsl-score-heard';
-    heardRow.textContent = result.heard ? `Heard: "${result.heard}"` : 'Heard: (nothing)';
+    heardRow.textContent = result.heard ? translate('Heard: "{text}"', { text: result.heard }) : translate('Heard: (nothing)');
 
     state.scorePanelEl.replaceChildren(head, wordsRow, heardRow);
     state.scorePanelEl.hidden = false;
@@ -4258,7 +4283,7 @@
     const lineText = state.currentSourceText;
     const expectedText = cleanTarget || lineText;
     if (!expectedText) {
-      showToast('No subtitle line to practise');
+      showToast(translate('No subtitle line to practise'));
       return;
     }
 
@@ -4294,7 +4319,7 @@
       };
 
       recognition.onerror = (event) => {
-        showToast(SPEECH_ERROR_MESSAGES[event.error] || '🎤 Speech recognition failed');
+        showToast(translate(SPEECH_ERROR_MESSAGES[event.error] || '🎤 Speech recognition failed'));
       };
 
       recognition.onend = () => {
@@ -4308,20 +4333,20 @@
       state.speechRecognition = recognition;
       state.micBtnEl?.classList.add('is-listening');
       state.speakingTargetBtn?.classList.add('is-listening');
-      showToast(cleanTarget ? `🎤 Your turn — say "${cleanTarget}"` : '🎤 Listening… say the line');
+      showToast(cleanTarget ? translate('🎤 Your turn — say "{text}"', { text: cleanTarget }) : translate('🎤 Listening… say the line'));
       try {
         recognition.start();
       } catch {
         state.speechRecognition = null;
         state.micBtnEl?.classList.remove('is-listening');
         clearSpeakingTargetHighlight();
-        showToast('🎤 Speech recognition failed');
+        showToast(translate('🎤 Speech recognition failed'));
       }
     };
 
     if (playClipFirst && effectiveClip && state.videoEl) {
-      const approxNote = effectiveClip.isApproximate ? ' (≈ timing)' : '';
-      showToast(cleanTarget ? `🔊 Listen to "${cleanTarget}"${approxNote}…` : '🔊 Listen…');
+      const invitation = effectiveClip.isApproximate ? '🔊 Listen to "{text}" (≈ timing)…' : '🔊 Listen to "{text}"…';
+      showToast(cleanTarget ? translate(invitation, { text: cleanTarget }) : translate('🔊 Listen…'));
       playSpeakerClip(effectiveClip, beginListening, targetWordIdx);
     } else {
       beginListening();
@@ -4331,21 +4356,21 @@
   function toggleLoopLine() {
     if (state.loopCue) {
       setLoopCue(null);
-      showToast('🔁 Loop off');
+      showToast(translate('🔁 Loop off'));
       return;
     }
     if (!state.timelineCues.length) {
-      showToast('Loop works once subtitles load — turn on CC');
+      showToast(translate('Loop works once subtitles load — turn on CC'));
       return;
     }
     const cue = state.timelineCues[state.activeTimelineIndex];
     if (!cue) {
-      showToast('No subtitle line to loop here');
+      showToast(translate('No subtitle line to loop here'));
       return;
     }
     setLoopCue(cue);
     state.shadowPausedCueId = -1;
-    showToast('🔁 Looping this line — press R to stop');
+    showToast(translate('🔁 Looping this line — press R to stop'));
     if (state.videoEl?.paused) {
       state.videoEl.play().catch(() => {});
     }
@@ -4367,7 +4392,7 @@
     if (state.videoEl.paused) {
       state.videoEl.play().catch(() => {});
     }
-    showToast(delta < 0 ? '⏮ Previous line' : delta > 0 ? '⏭ Next line' : '↻ Repeat line');
+    showToast(delta < 0 ? translate('⏮ Previous line') : delta > 0 ? translate('⏭ Next line') : translate('↻ Repeat line'));
   }
 
   document.addEventListener('keydown', (event) => {
@@ -4432,6 +4457,8 @@
       const prevShowPhonetics = state.settings.showPhonetics;
       const prevPhoneticStyle = state.settings.phoneticStyle;
       state.settings = mergeSettings(changes[STORAGE_KEYS.SETTINGS].newValue);
+      const prevLanguage = getLanguage();
+      if (setLanguage(state.settings.uiLanguage) !== prevLanguage) remountOverlay();
       applyTheme();
       if (
         (prevShowPhonetics !== state.settings.showPhonetics ||

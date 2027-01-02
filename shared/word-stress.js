@@ -364,7 +364,10 @@
     }
     el.append(
       stress.syllables ? createSyllableRow(stress) : createIpaRow(ipa, stress.ipaRange),
-      createSpan('stress-note', `Stress: syllable ${stress.stressedIndex + 1} of ${stress.syllableCount}`)
+      createSpan('stress-note', globalThis.DSL_LANGUAGE.translate('Stress: syllable {position} of {count}', {
+        position: stress.stressedIndex + 1,
+        count: stress.syllableCount
+      }))
     );
     return el;
   }

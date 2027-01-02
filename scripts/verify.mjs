@@ -57,6 +57,8 @@ for (const [sizeStr, rel] of Object.entries(manifest.icons || {})) {
 // 4. Syntax-check all JS files
 const jsFiles = [
   'shared/constants.js',
+  'shared/texts-vi.js',
+  'shared/language.js',
   'shared/text-utils.js',
   'shared/practice-utils.js',
   'shared/writing-utils.js',
@@ -828,7 +830,7 @@ for (const url of ['https://evil.example/', 'https://www.youtube.com.evil.exampl
 assert.equal((await swPages.sendFrom('https://m.youtube.com/watch', 'DSL_GET_VOCABULARY')).ok, true);
 assert.equal((await swPages.sendFrom('chrome-extension://test/popup.html', 'DSL_GET_VOCABULARY')).ok, true);
 const pageConfig = await swPages.sendFrom('https://news.example/', 'DSL_GET_PAGE_TOOLS_CONFIG');
-assert.deepEqual(Object.keys(pageConfig.data).sort(), ['isCheckerOn', 'isHighlightOn', 'savedWords', 'targetLang', 'theme', 'words'], 'no keys or tokens');
+assert.deepEqual(Object.keys(pageConfig.data).sort(), ['isCheckerOn', 'isHighlightOn', 'savedWords', 'targetLang', 'theme', 'uiLanguage', 'words'], 'no keys or tokens');
 await swPages.sendFrom('https://bank.example/', 'DSL_LOOKUP_WORD', { word: 'balance', contextSentence: 'SECRET sentence' });
 assert.ok(lookupUrls.length > 0 && lookupUrls.every((url) => !url.includes('SECRET')), 'only the word leaves the page');
 
@@ -1288,10 +1290,60 @@ async function openWatchPage() {
   }
 }
 
+// Languages: every text has a translation, and only fixed texts are translated
+{
+  const textsVi = require(path.join(root, 'shared/texts-vi.js'));
+  const { setLanguage, translate } = require(path.join(root, 'shared/language.js'));
+  const read = (rel) => fs.readFileSync(path.join(root, rel), 'utf8');
+  const unescape = (text) => text.replace(/\\(.)/g, '$1');
+  const isKnown = (text) => Object.hasOwn(textsVi, text);
+
+  const uiFiles = [...jsFiles.filter((rel) => /^(popup|content|shared)\//.test(rel) && rel !== 'shared/texts-vi.js')];
+  const uiSource = uiFiles.map(read).join('\n');
+  const used = [...uiSource.matchAll(/translate\(\s*(?:[\w?.[\]]+ \|\| )?(['"])((?:(?!\1)[^\\\n]|\\.)+)\1/g)].map((m) => unescape(m[2]));
+  assert.ok(used.length > 150, 'the texts of the interface are found');
+  assert.deepEqual([...new Set(used.filter((text) => !isKnown(text)))], [], 'every translate() needs a Vietnamese text');
+
+  const decode = (text) => text.replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
+  const body = popupHtml.slice(popupHtml.indexOf('<body'), popupHtml.indexOf('<script'));
+  const shown = [
+    ...[...body.matchAll(/>([^<>]+)</g)].map((m) => decode(m[1])),
+    ...[...body.matchAll(/(?:title|placeholder|aria-label)="([^"]+)"/g)].map((m) => decode(m[1]))
+  ].filter((text) => /[a-z]{2}/i.test(text));
+  const sameInEveryLanguage = ['Watchword CC', 'CSV', 'Anki', 'pitch', 'https://', 'sk-ant-...', 'AIza...',
+    'She made a great pitch to the investors.', 'I am agree with you, he have a good idea.'];
+  assert.deepEqual(shown.filter((text) => !isKnown(text) && !sameInEveryLanguage.includes(text)), [], 'every text of popup.html needs a Vietnamese text');
+
+  const labels = [...read('shared/constants.js').matchAll(/label: '([^']+)'/g)].map((m) => m[1]);
+  assert.deepEqual(labels.filter((text) => !isKnown(text) && !/^Gemini 4 \w+$/.test(text)), [], 'every choice in Settings needs a Vietnamese text');
+
+  const forDevelopers = /^(Empty (Microsoft|sentence|word)|Invalid Microsoft|Unknown writing|Unsupported|Word (id )?is required|Not allowed)/;
+  const errors = [...read('background/service-worker.js').matchAll(/new Error\('([^']+)'\)/g)].map((m) => m[1]);
+  assert.deepEqual(errors.filter((text) => !isKnown(text) && !forDevelopers.test(text)), [], 'every error a user can see needs a Vietnamese text');
+  for (const [, problem] of read('shared/text-utils.js').matchAll(/=> `\$\{name\}([^`]+)`/g)) {
+    assert.ok(isKnown(`{name}${problem}`), `"{name}${problem}" needs a Vietnamese text`);
+  }
+
+  const listValues = (text) => [...text.matchAll(/\{\w+\}/g)].map(([value]) => value).sort();
+  for (const [english, vietnamese] of Object.entries(textsVi)) {
+    assert.deepEqual(listValues(vietnamese), listValues(english), `"${english}" must keep its values`);
+  }
+
+  assert.equal(setLanguage('vi'), 'vi');
+  assert.equal(translate('Save {word} to vocabulary', { word: 'pitch' }), 'Lưu pitch vào từ vựng');
+  assert.equal(translate('Quota exceeded for model x'), 'Quota exceeded for model x', 'messages from a server stay as they are');
+  assert.equal(setLanguage('en'), 'en');
+  assert.equal(translate('Save {word} to vocabulary', { word: 'pitch' }), 'Save pitch to vocabulary');
+
+  const scripts = manifest.content_scripts.find(({ js }) => js.includes('content/content.js')).js;
+  assert.ok(scripts.indexOf('shared/texts-vi.js') < scripts.indexOf('shared/language.js'), 'the texts load first');
+  assert.ok(scripts.indexOf('shared/language.js') < scripts.indexOf('shared/word-stress.js'), 'the language loads before what uses it');
+}
+
 // The guide: complete in both languages, with its clips, and opened once
 {
   const topics = require(path.join(root, 'popup/guide/guide-content.js'));
-  const { findGuideItems, splitBold, pickGuideLanguage } = require(path.join(root, 'popup/guide/guide-utils.js'));
+  const { findGuideItems, splitBold } = require(path.join(root, 'popup/guide/guide-utils.js'));
   const items = topics.flatMap((topic) => topic.items);
   const listNames = (texts) => [...new Set(texts.join(' ').match(/\*\*[^*]+\*\*/g))].sort();
 
@@ -1310,9 +1362,6 @@ async function openWatchPage() {
   assert.deepEqual(findGuideItems(topics, 'tieng viet key gemini', 'vi').length > 0, false, 'every word must match');
   assert.ok(findGuideItems(topics, 'cham lai', 'vi').some(({ id }) => id === 'speed'), 'accents do not matter');
   assert.deepEqual(splitBold('Press **R**.').map(({ text, isBold }) => [text, isBold]), [['Press ', false], ['R', true], ['.', false]]);
-  assert.equal(pickGuideLanguage(undefined, ['vi-VN', 'en']), 'vi');
-  assert.equal(pickGuideLanguage(undefined, ['en-US']), 'en');
-  assert.equal(pickGuideLanguage('en', ['vi-VN']), 'en', 'the chosen language wins');
 
   const guideHtml = fs.readFileSync(path.join(root, 'popup/guide/guide.html'), 'utf8');
   assert.doesNotMatch(guideHtml, /<script(?![^>]*\bsrc=)[^>]*>/i, 'Inline <script> not allowed in MV3');

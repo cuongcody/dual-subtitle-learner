@@ -21,9 +21,12 @@
     makeClozeSentence,
     computeNextSrs
   } = globalThis.DSL_TEXT_UTILS;
+  const { UI_LANGUAGES, setLanguage, translate, createTreeTranslator } = globalThis.DSL_LANGUAGE;
   const { isWordDue, dropReviewedCards } = globalThis.DSL_REVIEW_QUEUE;
   const { isWordSaved } = globalThis.DSL_WORD_LOOKUP;
   const { createWordDetails } = globalThis.DSL_WORD_DETAILS;
+
+  const LANGUAGE_CHOICE_KEY = 'dsl_ui_language';
 
   const els = {
     toggleEnabled: document.getElementById('toggle-enabled'),
@@ -73,6 +76,7 @@
     claudeTestStatus: document.getElementById('claude-test-status'),
     fontSize: document.getElementById('font-size'),
     theme: document.getElementById('theme'),
+    uiLanguage: document.getElementById('ui-language'),
     colorSource: document.getElementById('color-source'),
     colorTarget: document.getElementById('color-target'),
     colorHighlight: document.getElementById('color-highlight'),
@@ -173,7 +177,7 @@
     for (const opt of options) {
       const el = document.createElement('option');
       el.value = opt.code;
-      el.textContent = opt.label;
+      el.textContent = translate(opt.label);
       selectEl.appendChild(el);
     }
   }
@@ -182,11 +186,11 @@
     selectEl.replaceChildren();
     for (const group of groups) {
       const optgroup = document.createElement('optgroup');
-      optgroup.label = group.label;
+      optgroup.label = translate(group.label);
       for (const opt of group.options) {
         const el = document.createElement('option');
         el.value = opt.code;
-        el.textContent = opt.label;
+        el.textContent = translate(opt.label);
         optgroup.appendChild(el);
       }
       selectEl.appendChild(optgroup);
@@ -207,7 +211,7 @@
 
     if (isVps) {
       const isGemini = provider === 'vps_gemini';
-      els.vpsModelLabel.textContent = isGemini ? 'Gemini model' : 'Claude model';
+      els.vpsModelLabel.textContent = isGemini ? translate('Gemini model') : translate('Claude model');
       const list = (isGemini ? GEMINI_MODELS : CLAUDE_MODELS).filter((m) => m.code !== 'custom');
       populateSelect(els.vpsModel, list);
       const safeGeminiModel =
@@ -228,7 +232,7 @@
     const data = await chrome.storage.local.get(STORAGE_KEYS.VIDEO_CACHE);
     const store = data[STORAGE_KEYS.VIDEO_CACHE];
     const count = store && typeof store === 'object' ? Object.keys(store).length : 0;
-    els.btnClearCache.textContent = `Clear cached video translations (${count})`;
+    els.btnClearCache.textContent = translate('Clear cached video translations ({count})', { count });
     els.btnClearCache.disabled = count === 0;
   }
 
@@ -250,6 +254,7 @@
     els.claudeApiKey.value = state.settings.claudeApiKey || '';
     els.fontSize.value = state.settings.fontSize || 'medium';
     els.theme.value = state.settings.theme;
+    els.uiLanguage.value = state.settings.uiLanguage;
     document.documentElement.dataset.theme = state.settings.theme;
     els.colorSource.value = state.settings.sourceColor || DEFAULT_SETTINGS.sourceColor;
     els.colorTarget.value = state.settings.targetColor || DEFAULT_SETTINGS.targetColor;
@@ -279,7 +284,7 @@
     const isHighlightOn = state.hasSiteAccess && state.settings.pageHighlightEnabled;
     els.togglePageChecker.checked = isCheckerOn;
     els.togglePageHighlight.checked = isHighlightOn;
-    els.summaryPages.textContent = isCheckerOn || isHighlightOn ? 'On' : 'Off';
+    els.summaryPages.textContent = isCheckerOn || isHighlightOn ? translate('On') : translate('Off');
   }
 
   async function refreshSiteAccess() {
@@ -324,7 +329,7 @@
     };
     const note = missing[translationProvider];
     els.engineKeyNote.hidden = !note;
-    els.engineKeyNote.textContent = note ? `${note} Until then, the free tools are used.` : '';
+    els.engineKeyNote.textContent = note ? `${translate(note)} ${translate('Until then, the free tools are used.')}` : '';
   }
 
   function renderGroupSummaries() {
@@ -365,7 +370,7 @@
   async function runProviderTest(provider, apiKey, model, statusEl, buttonEl) {
     statusEl.hidden = false;
     statusEl.classList.remove('is-error');
-    statusEl.textContent = 'Testing connection…';
+    statusEl.textContent = translate('Testing connection…');
     buttonEl.disabled = true;
     try {
       const res = await chrome.runtime.sendMessage({
@@ -381,11 +386,11 @@
         statusEl.textContent = `✓ Connected! Sample: "${res.data.sample}"`;
       } else {
         statusEl.classList.add('is-error');
-        statusEl.textContent = `✗ ${res?.error || 'Connection failed'}`;
+        statusEl.textContent = `✗ ${translate(res?.error || 'Connection failed')}`;
       }
     } catch (err) {
       statusEl.classList.add('is-error');
-      statusEl.textContent = `✗ ${err?.message || 'Test failed'}`;
+      statusEl.textContent = `✗ ${translate(err?.message || 'Test failed')}`;
     } finally {
       buttonEl.disabled = false;
     }
@@ -464,7 +469,7 @@
   function renderLookUpButton() {
     const word = getNewWord();
     els.btnLookUpWord.hidden = !word;
-    els.btnLookUpWord.textContent = `+ Look up "${word}"`;
+    els.btnLookUpWord.textContent = translate('+ Look up "{word}"', { word });
   }
 
   function lookUpNewWord() {
@@ -474,7 +479,7 @@
 
   function renderEmptyVocabulary() {
     const hasWords = state.vocabulary.length > 0;
-    els.vocabEmptyTitle.textContent = hasWords ? 'No matching words' : 'No saved words yet';
+    els.vocabEmptyTitle.textContent = hasWords ? translate('No matching words') : translate('No saved words yet');
     els.vocabEmptyDesc.hidden = hasWords;
     els.vocabEmpty.hidden = false;
   }
@@ -491,7 +496,7 @@
     btn.className = 'mini-btn vocab-more';
     const sync = () => {
       const isOpen = state.openWord?.id === item.id;
-      btn.textContent = isOpen ? 'Show less' : 'More about this word';
+      btn.textContent = isOpen ? translate('Show less') : translate('More about this word');
       btn.setAttribute('aria-expanded', String(isOpen));
       if (isOpen) btn.after(state.openWord.detailsEl);
     };
@@ -501,7 +506,7 @@
       const previousBtn = els.vocabList.querySelector('.vocab-more[aria-expanded="true"]');
       state.openWord = isOpen ? null : { id: item.id, detailsEl: createWordDetails(item, { isAiReady: isAiReady() }) };
       if (previousBtn && previousBtn !== btn) {
-        previousBtn.textContent = 'More about this word';
+        previousBtn.textContent = translate('More about this word');
         previousBtn.setAttribute('aria-expanded', 'false');
       }
       sync();
@@ -553,7 +558,7 @@
       speakBtn.type = 'button';
       speakBtn.className = 'mini-btn';
       speakBtn.textContent = '🔊';
-      speakBtn.title = 'Pronounce';
+      speakBtn.title = translate('Pronounce');
       speakBtn.setAttribute('aria-label', `${speakBtn.title}: ${item.word}`);
       speakBtn.addEventListener('click', () => speakWord(item.word, item.audioUrl));
 
@@ -561,8 +566,8 @@
       masterBtn.type = 'button';
       masterBtn.className = 'mini-btn is-quiet';
       if (item.mastered) masterBtn.classList.add('is-mastered');
-      masterBtn.textContent = item.mastered ? '✓ Mastered' : '✓';
-      masterBtn.title = item.mastered ? 'Mark as learning' : 'Mark as mastered';
+      masterBtn.textContent = item.mastered ? translate('✓ Mastered') : '✓';
+      masterBtn.title = item.mastered ? translate('Mark as learning') : translate('Mark as mastered');
       masterBtn.setAttribute('aria-label', `${masterBtn.title}: ${item.word}`);
       masterBtn.addEventListener('click', async () => {
         await toggleMastered(item.id);
@@ -572,7 +577,7 @@
       changeBtn.type = 'button';
       changeBtn.className = 'mini-btn is-quiet';
       changeBtn.textContent = '✎';
-      changeBtn.title = 'Change the meaning';
+      changeBtn.title = translate('Change the meaning');
       changeBtn.setAttribute('aria-label', `${changeBtn.title}: ${item.word}`);
       changeBtn.addEventListener('click', () => addWord.open(item.word));
 
@@ -580,7 +585,7 @@
       deleteBtn.type = 'button';
       deleteBtn.className = 'mini-btn is-quiet is-danger';
       deleteBtn.textContent = '✕';
-      deleteBtn.title = 'Remove word';
+      deleteBtn.title = translate('Remove word');
       deleteBtn.setAttribute('aria-label', `${deleteBtn.title}: ${item.word}`);
       deleteBtn.addEventListener('click', async () => {
         await deleteWord(item.id);
@@ -674,14 +679,14 @@
       els.reviewCardWrap.hidden = true;
       els.reviewEmpty.hidden = false;
       if (state.vocabulary.length === 0) {
-        els.reviewEmptyTitle.textContent = 'No words to review yet';
+        els.reviewEmptyTitle.textContent = translate('No words to review yet');
         els.reviewEmptyDesc.textContent =
-          'Click any word while watching YouTube — it auto-saves into your review deck!';
+          translate('Click any word while watching YouTube — it auto-saves into your review deck!');
         els.btnPracticeAll.hidden = true;
       } else {
-        els.reviewEmptyTitle.textContent = 'All caught up! 🎉';
+        els.reviewEmptyTitle.textContent = translate('All caught up! 🎉');
         els.reviewEmptyDesc.textContent =
-          'You have reviewed all due cards. Come back later or practice all saved words now.';
+          translate('You have reviewed all due cards. Come back later or practice all saved words now.');
         els.btnPracticeAll.hidden = false;
       }
       return;
@@ -693,7 +698,7 @@
 
     els.reviewCloze.textContent = item.contextSentence
       ? makeClozeSentence(item.contextSentence, item.word)
-      : `What does "${item.translation}" mean?`;
+      : translate('What does "{meaning}" mean?', { meaning: item.translation });
     els.reviewHint.textContent = item.contextTranslation || item.translation || '';
 
     els.reviewWord.textContent = item.word;
@@ -779,13 +784,13 @@
     els.syncLoggedIn.hidden = !signedIn;
     state.isSignedIn = signedIn;
     renderSettingsViews();
-    const signedOutLabel = hasServer ? 'Signed out' : 'Not set up';
+    const signedOutLabel = hasServer ? translate('Signed out') : translate('Not set up');
     els.summaryAccount.textContent = signedIn ? authInfo.user.email : signedOutLabel;
     if (signedIn) {
       els.syncUserEmail.textContent = authInfo.user.email;
       const w = authInfo.stats?.vocabCount ?? state.vocabulary.length;
       const t = authInfo.stats?.transcriptCount ?? 0;
-      els.syncUserStats.textContent = `${w} synced words · ${t} synced transcripts`;
+      els.syncUserStats.textContent = translate('{words} synced words · {transcripts} synced transcripts', { words: w, transcripts: t });
     }
   }
 
@@ -816,11 +821,11 @@
     const input = els.serverUrl.value.trim();
     const serverUrl = input ? toServerUrl(input) : '';
     if (serverUrl === null) {
-      showServerStatus('Enter an address like https://example.com', true);
+      showServerStatus(translate('Enter an address like https://example.com'), true);
       return;
     }
     if (serverUrl && !(await checkIsServer(serverUrl))) {
-      showServerStatus('No Watchword CC server answered at this address.', true);
+      showServerStatus(translate('No Watchword CC server answered at this address.'), true);
       return;
     }
     if (serverUrl !== state.settings.serverUrl) {
@@ -830,17 +835,17 @@
       syncSettingsUI();
     }
     await refreshSyncAccountStatus();
-    showServerStatus(serverUrl ? '✓ Connected' : 'Server removed. Your words stay in this browser.');
+    showServerStatus(serverUrl ? translate('✓ Connected') : translate('Server removed. Your words stay in this browser.'));
   }
 
   async function submitServerForm(event) {
     event.preventDefault();
     els.btnSaveServer.disabled = true;
-    showServerStatus('Connecting…');
+    showServerStatus(translate('Connecting…'));
     try {
       await connectServer();
     } catch (err) {
-      showServerStatus(err?.message || 'Could not connect.', true);
+      showServerStatus(translate(err?.message || 'Could not connect.'), true);
     } finally {
       els.btnSaveServer.disabled = false;
     }
@@ -880,17 +885,17 @@
     const email = els.syncEmail.value.trim();
     const password = els.syncPassword.value;
     if (!email || !password) {
-      showSyncStatus('Enter email and password.', true);
+      showSyncStatus(translate('Enter email and password.'), true);
       return;
     }
     els.btnSyncLogin.disabled = true;
     els.btnSyncRegister.disabled = true;
-    showSyncStatus(mode === 'register' ? 'Creating account & syncing…' : 'Signing in & syncing…', false);
+    showSyncStatus(mode === 'register' ? translate('Creating account & syncing…') : translate('Signing in & syncing…'), false);
     try {
       const type = mode === 'register' ? MESSAGE_TYPES.AUTH_REGISTER : MESSAGE_TYPES.AUTH_LOGIN;
       const res = await chrome.runtime.sendMessage({ type, payload: { email, password } });
       if (!res?.ok) {
-        showSyncStatus(res?.error || 'Authentication failed.', true);
+        showSyncStatus(translate(res?.error || 'Authentication failed.'), true);
         return;
       }
       els.syncPassword.value = '';
@@ -899,12 +904,12 @@
       const mw = Number(res.data.migratedWords) || 0;
       const mt = Number(res.data.migratedTranscripts) || 0;
       if (mw > 0 || mt > 0) {
-        showSyncStatus(`✓ Signed in! Migrated ${mw} words & ${mt} cached videos.`, false);
+        showSyncStatus(translate('✓ Signed in! Migrated {words} words & {videos} cached videos.', { words: mw, videos: mt }), false);
       } else {
-        showSyncStatus('✓ Signed in & synced!', false);
+        showSyncStatus(translate('✓ Signed in & synced!'), false);
       }
     } catch (err) {
-      showSyncStatus(err?.message || 'Authentication failed.', true);
+      showSyncStatus(translate(err?.message || 'Authentication failed.'), true);
     } finally {
       els.btnSyncLogin.disabled = false;
       els.btnSyncRegister.disabled = false;
@@ -979,7 +984,7 @@
       const provider = state.settings.translationProvider;
       els.vpsTestStatus.hidden = false;
       els.vpsTestStatus.classList.remove('is-error');
-      els.vpsTestStatus.textContent = 'Testing connection…';
+      els.vpsTestStatus.textContent = translate('Testing connection…');
       els.btnTestVps.disabled = true;
       try {
         const res = await chrome.runtime.sendMessage({
@@ -994,11 +999,11 @@
           els.vpsTestStatus.textContent = `✓ Connected! Sample: "${res.data.sample}"`;
         } else {
           els.vpsTestStatus.classList.add('is-error');
-          els.vpsTestStatus.textContent = `✗ ${res?.error || 'Connection failed'}`;
+          els.vpsTestStatus.textContent = `✗ ${translate(res?.error || 'Connection failed')}`;
         }
       } catch (err) {
         els.vpsTestStatus.classList.add('is-error');
-        els.vpsTestStatus.textContent = `✗ ${err?.message || 'Connection failed'}`;
+        els.vpsTestStatus.textContent = `✗ ${translate(err?.message || 'Connection failed')}`;
       } finally {
         els.btnTestVps.disabled = false;
       }
@@ -1048,6 +1053,10 @@
         els.claudeTestStatus,
         els.btnTestClaude
       );
+    });
+    els.uiLanguage.addEventListener('change', async () => {
+      await saveSettings({ uiLanguage: els.uiLanguage.value });
+      openInLanguage(els.uiLanguage.value);
     });
     els.theme.addEventListener('change', () => {
       document.documentElement.dataset.theme = els.theme.value;
@@ -1127,18 +1136,18 @@
     els.btnSyncRegister.addEventListener('click', () => handleAuthSubmit('register'));
     els.btnSyncNow.addEventListener('click', async () => {
       els.btnSyncNow.disabled = true;
-      showSyncStatus('Syncing…', false);
+      showSyncStatus(translate('Syncing…'), false);
       try {
         const res = await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.SYNC_VOCAB_NOW });
         if (!res?.ok) {
-          showSyncStatus(res?.error || 'Sync failed.', true);
+          showSyncStatus(translate(res?.error || 'Sync failed.'), true);
         } else {
           await reloadVocabularyFromStorage();
           await refreshSyncAccountStatus();
-          showSyncStatus('✓ Synced!', false);
+          showSyncStatus(translate('✓ Synced!'), false);
         }
       } catch (err) {
-        showSyncStatus(err?.message || 'Sync failed.', true);
+        showSyncStatus(translate(err?.message || 'Sync failed.'), true);
       } finally {
         els.btnSyncNow.disabled = false;
       }
@@ -1148,7 +1157,7 @@
       try {
         await chrome.runtime.sendMessage({ type: MESSAGE_TYPES.AUTH_LOGOUT });
         renderSyncAccount({ signedIn: false });
-        showSyncStatus('Signed out (local words kept).', false);
+        showSyncStatus(translate('Signed out (local words kept).'), false);
       } finally {
         els.btnSyncLogout.disabled = false;
       }
@@ -1218,7 +1227,24 @@
   window.addEventListener('error', (event) => logCrash(event.error));
   window.addEventListener('unhandledrejection', (event) => logCrash(event.reason));
 
+  /** Known without waiting for the settings, so the popup never flashes in another language. */
+  function readLanguageChoice() {
+    return localStorage.getItem(LANGUAGE_CHOICE_KEY) ?? 'auto';
+  }
+
+  function openInLanguage(choice) {
+    localStorage.setItem(LANGUAGE_CHOICE_KEY, choice);
+    location.reload();
+  }
+
   async function init() {
+    document.documentElement.lang = setLanguage(readLanguageChoice());
+    createTreeTranslator(document.body)();
+    populateSelect(els.uiLanguage, UI_LANGUAGES);
+    for (const option of els.uiLanguage.options) {
+      // In its own language, so anyone can find theirs
+      option.textContent = UI_LANGUAGES.find(({ code }) => code === option.value).ownName ?? option.textContent;
+    }
     populateSelect(els.targetLang, TARGET_LANGUAGES);
     populateSelect(els.sourceLang, SOURCE_LANGUAGES);
     populateGroupedSelect(els.translationProvider, TRANSLATION_PROVIDER_GROUPS);
@@ -1239,6 +1265,10 @@
         STORAGE_KEYS.SYNC_AUTH
       ]);
       state.settings = mergeSettings(data[STORAGE_KEYS.SETTINGS]);
+      if (state.settings.uiLanguage !== readLanguageChoice()) {
+        openInLanguage(state.settings.uiLanguage);
+        return;
+      }
       state.vocabulary = Array.isArray(data[STORAGE_KEYS.VOCABULARY])
         ? data[STORAGE_KEYS.VOCABULARY]
         : [];

@@ -1,4 +1,5 @@
 (() => {
+  const { translate } = globalThis.DSL_LANGUAGE;
   const { MESSAGE_TYPES, STORAGE_KEYS, IELTS_BANDS, MAX_IELTS_BANDS } = globalThis.DSL_CONSTANTS;
   const { tokenizeSubtitle } = globalThis.DSL_TEXT_UTILS;
   const { scorePronunciation } = globalThis.DSL_PRACTICE_UTILS;
@@ -10,7 +11,7 @@
   const COPIED_LABEL_MS = 1500;
   const TONE_LABELS = { formal: 'Formal', casual: 'Casual', clearer: 'Clearer' };
   const NOT_ENGLISH_MESSAGE =
-    "This doesn't look like English. The free checker works for English sentences only.";
+    translate("This doesn't look like English. The free checker works for English sentences only.");
   const FREE_LIMIT_MESSAGE = 'No mistakes found, but the free check can miss some grammar mistakes.';
   const FREE_ENGINE = 'free';
   const AI_ENGINES = {
@@ -62,7 +63,15 @@
 
   function getAiHint(purpose) {
     const hasAi = getAvailableEngines().length > 1;
-    return hasAi ? `Choose an AI above ${purpose}.` : `Set up Claude or Gemini in Settings ${purpose}.`;
+    const hints = {
+      languages: hasAi
+        ? 'Choose an AI above to fix other languages.'
+        : 'Set up Claude or Gemini in Settings to fix other languages.',
+      versions: hasAi
+        ? 'Choose an AI above for formal, casual and IELTS versions.'
+        : 'Set up Claude or Gemini in Settings for formal, casual and IELTS versions.'
+    };
+    return translate(hints[purpose]);
   }
 
   /** The AI from Settings, unless another one was picked here since the popup opened. */
@@ -75,12 +84,12 @@
   function renderEngines() {
     const activeEngine = getEngine();
     const buttons = getAvailableEngines().map((engine) => {
-      const btn = createButton('pill', AI_ENGINES[engine]?.label || 'Free', () => chooseEngine(engine));
+      const btn = createButton('pill', AI_ENGINES[engine]?.label || translate('Free'), () => chooseEngine(engine));
       btn.classList.toggle('is-active', engine === activeEngine);
       btn.setAttribute('aria-pressed', String(engine === activeEngine));
       return btn;
     });
-    els.engines.replaceChildren(createElement('span', 'field-note', 'Check with'), ...buttons);
+    els.engines.replaceChildren(createElement('span', 'field-note', translate('Check with')), ...buttons);
     renderBands();
   }
 
@@ -132,7 +141,7 @@
     result = draft.result || null;
     // The popup closed before these arrived, and their replies went with it
     for (const part of result?.parts || []) {
-      if (part.status === 'pending') Object.assign(part, { status: 'failed', error: 'Not finished' });
+      if (part.status === 'pending') Object.assign(part, { status: 'failed', error: translate('Not finished') });
     }
     syncInputState();
     renderResult();
@@ -144,7 +153,7 @@
     els.status.replaceChildren(message);
     els.status.classList.toggle('is-error', isError);
     els.status.hidden = !message;
-    if (onRetry) els.status.append(' ', createButton('btn-secondary', 'Try again', onRetry));
+    if (onRetry) els.status.append(' ', createButton('btn-secondary', translate('Try again'), onRetry));
   }
 
   function syncInputState() {
@@ -242,11 +251,11 @@
 
   function showResultStatus() {
     if (!result) {
-      showStatus(`${NOT_ENGLISH_MESSAGE} ${getAiHint('to fix other languages')}`);
+      showStatus(`${translate(NOT_ENGLISH_MESSAGE)} ${getAiHint('languages')}`);
       return;
     }
     if (result.aiError) {
-      showStatus(`AI failed (${result.aiError}). Showing the free check instead.`, { isError: true, onRetry: fixWriting });
+      showStatus(translate('AI failed ({reason}). Showing the free check instead.', { reason: translate(result.aiError) }), { isError: true, onRetry: fixWriting });
       return;
     }
     showStatus('');
@@ -260,7 +269,7 @@
     els.btnFix.disabled = true;
     // A second fix picked now would be applied to the old text and undo the first one
     setSuggestionsDisabled(true);
-    showStatus('Checking…');
+    showStatus(translate('Checking…'));
     try {
       const nextResult = await createResult();
       if (!isCurrent()) return;
@@ -362,11 +371,11 @@
   }
 
   function createCopyButton(text) {
-    const btn = createButton('mini-btn', 'Copy', async () => {
+    const btn = createButton('mini-btn', translate('Copy'), async () => {
       await navigator.clipboard.writeText(text);
-      btn.textContent = '✓ Copied';
+      btn.textContent = translate('✓ Copied');
       setTimeout(() => {
-        btn.textContent = 'Copy';
+        btn.textContent = translate('Copy');
       }, COPIED_LABEL_MS);
     });
     return btn;
@@ -385,8 +394,8 @@
     header.append(createElement('h2', '', title));
     if (!text) return header;
     const actions = createElement('div', 'write-header-actions');
-    const editBtn = createButton('mini-btn', 'Edit', () => editText(text));
-    editBtn.title = 'Put this in the text box to change it';
+    const editBtn = createButton('mini-btn', translate('Edit'), () => editText(text));
+    editBtn.title = translate('Put this in the text box to change it');
     actions.append(editBtn, createCopyButton(text));
     header.append(actions);
     return header;
@@ -394,7 +403,7 @@
 
   function createCorrectedSection() {
     const { original, corrected, translation, issues } = result;
-    const title = issues.length ? 'Almost there: choose the fixes below' : 'Corrected';
+    const title = issues.length ? translate('Almost there: choose the fixes below') : translate('Corrected');
     const section = createElement('section', 'write-section');
     section.append(
       createSectionHeader(title, corrected),
@@ -409,7 +418,7 @@
     const row = createElement('div', 'write-suggestions');
     row.append(createElement('strong', '', result.corrected.slice(issue.start, issue.end)));
     for (const suggestion of issue.suggestions) {
-      row.append(createButton('pill', suggestion.trim() || 'Remove', () => applySuggestion(issue, suggestion)));
+      row.append(createButton('pill', suggestion.trim() || translate('Remove'), () => applySuggestion(issue, suggestion)));
     }
     item.append(row, createElement('p', 'field-note', issue.message));
     return item;
@@ -439,19 +448,19 @@
   }
 
   function createPartItems(part) {
-    const title = part.type === 'band' ? `Band ${part.band.toFixed(1)}` : '';
+    const title = part.type === 'band' ? translate('Band {band}', { band: part.band.toFixed(1) }) : '';
     if (part.status === 'ready') {
-      return part.versions.map((version) => createVersionItem({ title: title || TONE_LABELS[version.tone], ...version }));
+      return part.versions.map((version) => createVersionItem({ title: title || translate(TONE_LABELS[version.tone] ?? ''), ...version }));
     }
     const item = createElement('div', 'write-item');
     if (title) item.append(createSectionHeader(title));
     if (part.status === 'pending') {
-      item.append(createElement('p', 'field-note', 'Writing…'));
+      item.append(createElement('p', 'field-note', translate('Writing…')));
       return [item];
     }
     const owner = result;
     const note = createElement('p', 'field-note is-error', `${part.error}. `.replace('.. ', '. '));
-    note.append(createButton('btn-secondary', 'Try again', () => loadPart(owner, part)));
+    note.append(createButton('btn-secondary', translate('Try again'), () => loadPart(owner, part)));
     item.append(note);
     return [item];
   }
@@ -477,27 +486,27 @@
     const { engine, original, corrected, changes, issues, parts } = result;
     const isAi = Object.hasOwn(AI_ENGINES, engine);
     if (original === corrected && issues.length === 0) {
-      els.result.append(createElement('p', 'write-praise', isAi ? '✓ Looks good. No mistakes found.' : FREE_LIMIT_MESSAGE));
+      els.result.append(createElement('p', 'write-praise', isAi ? translate('✓ Looks good. No mistakes found.') : translate(FREE_LIMIT_MESSAGE)));
     }
     els.result.append(createCorrectedSection());
-    if (issues.length) els.result.append(createListSection('Please check', issues.map(createIssueItem)));
-    if (changes.length) els.result.append(createListSection('Why', changes.map(createChangeItem)));
+    if (issues.length) els.result.append(createListSection(translate('Please check'), issues.map(createIssueItem)));
+    if (changes.length) els.result.append(createListSection(translate('Why'), changes.map(createChangeItem)));
     const bandParts = parts.filter((part) => part.type === 'band');
     if (bandParts.length) {
-      const note = createElement('p', 'field-note', 'Written by AI to match each band. Not an official IELTS score.');
-      els.result.append(createListSection('IELTS versions', [...createPartSlots(bandParts), note]));
+      const note = createElement('p', 'field-note', translate('Written by AI to match each band. Not an official IELTS score.'));
+      els.result.append(createListSection(translate('IELTS versions'), [...createPartSlots(bandParts), note]));
     }
     const toneParts = parts.filter((part) => part.type === 'tones');
-    if (toneParts.length) els.result.append(createListSection('Other ways to say it', createPartSlots(toneParts)));
+    if (toneParts.length) els.result.append(createListSection(translate('Other ways to say it'), createPartSlots(toneParts)));
     els.result.append(createElement('p', 'field-note', getCheckedByText(result)));
   }
 
   function getCheckedByText({ engine, isOnline }) {
-    if (AI_ENGINES[engine]) return `Checked by ${AI_ENGINES[engine].label}.`;
+    if (AI_ENGINES[engine]) return translate('Checked by {name}.', { name: AI_ENGINES[engine].label });
     const checkedBy = isOnline
-      ? 'Checked by LanguageTool and the offline checker.'
-      : 'Checked by the offline checker only. LanguageTool was not reachable.';
-    return `${checkedBy} ${getAiHint('for formal, casual and IELTS versions')}`;
+      ? translate('Checked by LanguageTool and the offline checker.')
+      : translate('Checked by the offline checker only. LanguageTool was not reachable.');
+    return `${checkedBy} ${getAiHint('versions')}`;
   }
 
   function initWriteTab(hostApi) {

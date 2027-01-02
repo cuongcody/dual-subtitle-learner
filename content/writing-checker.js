@@ -1,5 +1,6 @@
 (() => {
   const { shiftIssues } = globalThis.DSL_WRITING_UTILS;
+  const { translate } = globalThis.DSL_LANGUAGE;
   const { createPageLayer } = globalThis.DSL_PAGE_LAYER;
 
   const CHECK_DELAY_MS = 600;
@@ -422,9 +423,9 @@
       choices.append(
         flagged,
         ...issue.suggestions.map((suggestion) =>
-          createButton('suggestion', suggestion.trim() || 'Remove', () => applyFix(issue, suggestion))
+          createButton('suggestion', suggestion.trim() || translate('Remove'), () => applyFix(issue, suggestion))
         ),
-        createButton('', 'Ignore', () => ignoreIssue(issue))
+        createButton('', translate('Ignore'), () => ignoreIssue(issue))
       );
       const message = document.createElement('p');
       message.className = 'message';
@@ -438,10 +439,10 @@
       card = document.createElement('div');
       card.className = 'card';
       card.setAttribute('role', 'dialog');
-      card.setAttribute('aria-label', 'Writing suggestions');
+      card.setAttribute('aria-label', translate('Writing suggestions'));
       const note = document.createElement('p');
       note.className = 'note';
-      note.textContent = 'Checked on your device';
+      note.textContent = translate('Checked on your device');
       card.append(...shownIssues.map(createIssueRow), note);
       root.append(card);
       layer.placeCardNear(card, box);
