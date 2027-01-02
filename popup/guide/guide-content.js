@@ -394,6 +394,7 @@
             en: ['Open **Settings**, then **On other websites**, and turn on **Highlight my saved words**. Your browser asks for access.', 'Reload the pages that are already open.', 'Your saved words are now marked. Double-click any word to look it up.'],
             vi: ['Mở **Settings**, rồi **On other websites**, và bật **Highlight my saved words**. Trình duyệt sẽ xin quyền truy cập.', 'Tải lại những trang đang mở.', 'Từ đã lưu sẽ được đánh dấu. Bấm đúp vào từ bất kỳ để tra nghĩa.']
           },
+          note: { en: 'The Watchword website is left out, because it already shows your words.', vi: 'Trang web Watchword không bị đánh dấu, vì ở đó đã có sẵn từ của bạn.' },
           clip: { name: 'highlight', shape: 'wide' }
         },
         {

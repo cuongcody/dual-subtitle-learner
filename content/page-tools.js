@@ -274,9 +274,14 @@
     window.removeEventListener('scroll', closeWordCard, true);
   }
 
+  /** The Watchword website shows saved words and checks answers itself. Its address depends on who runs the server. */
+  function isWatchwordWebsite() {
+    return new URL(document.baseURI).pathname === '/watchword/' && Boolean(document.querySelector('app-root'));
+  }
+
   function startPageTools() {
     // Also covers image and XML documents, which have no body to work on
-    if (!document.body) return;
+    if (!document.body || isWatchwordWebsite()) return;
     document.addEventListener('dblclick', lookUpSelectedWord);
     document.addEventListener('visibilitychange', refreshOnReturn);
     document.addEventListener('pointerdown', closeCardOnOutsideClick, true);
