@@ -1064,6 +1064,65 @@ label.meaning-option {
   color: var(--text-muted);
 }
 
+.vocab-more {
+  display: block;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.word-details {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.word-details .btn-secondary {
+  justify-self: start;
+}
+
+.word-details .stress {
+  font-size: 15px;
+}
+
+.word-details .stress-on {
+  color: var(--meaning);
+  font-weight: 700;
+}
+
+.word-details .stress-note,
+.word-details .stress-label {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.word-details-row + .word-details-row {
+  margin-top: 4px;
+}
+
+.word-details-tag {
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--surface-muted);
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.word-details-ai {
+  display: grid;
+  gap: 4px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.word-details-ai ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
 .vocab-video-link {
   display: inline-block;
   margin-top: 6px;

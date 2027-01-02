@@ -23,6 +23,7 @@
   } = globalThis.DSL_TEXT_UTILS;
   const { isWordDue, dropReviewedCards } = globalThis.DSL_REVIEW_QUEUE;
   const { isWordSaved } = globalThis.DSL_WORD_LOOKUP;
+  const { createWordDetails } = globalThis.DSL_WORD_DETAILS;
 
   const els = {
     toggleEnabled: document.getElementById('toggle-enabled'),
@@ -155,6 +156,8 @@
     settings: { ...DEFAULT_SETTINGS },
     hasSiteAccess: false,
     isSignedIn: false,
+    /** The open word on the Words tab, with its details, which are kept while the list is drawn again. */
+    openWord: null,
     vocabulary: [],
     filter: 'all',
     searchQuery: '',
@@ -476,6 +479,37 @@
     els.vocabEmpty.hidden = false;
   }
 
+  function isAiReady() {
+    const { translationProvider, geminiApiKey, claudeApiKey } = state.settings;
+    const access = { gemini: geminiApiKey, claude: claudeApiKey, vps_claude: state.isSignedIn, vps_gemini: state.isSignedIn };
+    return Boolean(access[translationProvider]);
+  }
+
+  function createDetailsButton(item, card) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mini-btn vocab-more';
+    const sync = () => {
+      const isOpen = state.openWord?.id === item.id;
+      btn.textContent = isOpen ? 'Show less' : 'More about this word';
+      btn.setAttribute('aria-expanded', String(isOpen));
+      if (isOpen) btn.after(state.openWord.detailsEl);
+    };
+    btn.addEventListener('click', () => {
+      const isOpen = state.openWord?.id === item.id;
+      state.openWord?.detailsEl.remove();
+      const previousBtn = els.vocabList.querySelector('.vocab-more[aria-expanded="true"]');
+      state.openWord = isOpen ? null : { id: item.id, detailsEl: createWordDetails(item, { isAiReady: isAiReady() }) };
+      if (previousBtn && previousBtn !== btn) {
+        previousBtn.textContent = 'More about this word';
+        previousBtn.setAttribute('aria-expanded', 'false');
+      }
+      sync();
+    });
+    card.append(btn);
+    sync();
+  }
+
   function renderVocabulary() {
     updateStats();
     renderLookUpButton();
@@ -591,6 +625,7 @@
         link.textContent = `▶ ${ts}${title}`;
         card.appendChild(link);
       }
+      createDetailsButton(item, card);
 
       fragment.appendChild(card);
     }
