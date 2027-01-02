@@ -125,6 +125,7 @@ English
 
 | Version | Date | Changes | Status |
 |---------|------|---------|--------|
+| 2.11.0 | 2027-01-02 | Menus and messages in English or Vietnamese. The Words tab also shows the stressed part, other meanings, the use in your sentence and the grammar. The tools for other websites leave the Watchword website alone. | Draft |
 | 2.10.1 | 2026-12-31 | Shows your saved subtitles when YouTube sends an empty subtitle file. Counts the syllables of words like "nature" correctly. | Draft |
 | 2.10.0 | 2026-12-31 | Adding a word shows several meanings with explanations and examples, or the exact one from your sentence. Saved meanings can be corrected. English definitions no longer belong to another meaning. | Draft |
 | 2.9.0 | 2026-12-31 | A guide to every feature, step by step with short clips, in English and Vietnamese. It opens once after the first installation. | Draft |
