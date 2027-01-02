@@ -1115,7 +1115,7 @@ class FakeElement {
   querySelectorAll() { return []; }
   addEventListener() {}
   removeEventListener() {}
-  remove() {}
+  remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((child) => child !== this); }
   findByClass(name) {
     if (this.classes.has(name)) return this;
     for (const child of [...this.children, ...(this.shadow ? [this.shadow] : [])]) {
@@ -1140,7 +1140,12 @@ async function openWatchPage() {
   const page = {
     location: { href: 'https://www.youtube.com/watch?v=first', hostname: 'www.youtube.com' },
     matchMedia: () => ({ matches: false, addEventListener() {} }),
-    addEventListener: (type, handler) => (listeners[type] ??= []).push(handler),
+    addEventListener: (type, handler, options) => {
+      (listeners[type] ??= []).push(handler);
+      options?.signal?.addEventListener('abort', () => {
+        listeners[type] = listeners[type].filter((kept) => kept !== handler);
+      });
+    },
     removeEventListener() {},
     postMessage: (message) => posted.push(message)
   };
@@ -1160,6 +1165,7 @@ async function openWatchPage() {
     chrome: {
       storage: { local: { get: async () => ({}), set: async () => {} }, onChanged: { addListener() {} } },
       runtime: {
+        id: 'test',
         getURL: () => 'chrome-extension://test/',
         // Translations never arrive: the previous video is still being translated when the learner moves on
         sendMessage: ({ type, payload }) => {
@@ -1173,7 +1179,7 @@ async function openWatchPage() {
     setInterval: (tick, ms) => intervals.push({ tick, ms }),
     clearInterval: (id) => { if (intervals[id - 1]) intervals[id - 1].tick = () => {}; },
     setTimeout: (callback, ms) => setTimeout(callback, Math.min(ms, 1)),
-    clearTimeout, console, URL, TextEncoder
+    clearTimeout, console, URL, TextEncoder, AbortController
   };
   context.window = context;
   context.globalThis = context;
@@ -1185,7 +1191,13 @@ async function openWatchPage() {
   await settle();
   const progress = player.findByClass('dsl-progress-wrap');
   return {
-    player, posted, batches, progress, video, ccButton, settle,
+    player, posted, batches, progress, video, ccButton, settle, listeners,
+    /** What Chrome does to the copy on an open page when the extension is updated. */
+    updateExtension: () => {
+      const fail = () => { throw new Error('Extension context invalidated.'); };
+      context.chrome.runtime = { id: undefined, getURL: fail, sendMessage: fail };
+      context.chrome.storage.local = { get: fail, set: fail };
+    },
     label: () => (progress.hidden ? '' : progress.findByClass('dsl-progress-label').textContent),
     wait: (ms) => {
       for (const interval of intervals) for (let passed = 0; passed < ms; passed += interval.ms) interval.tick();
@@ -1338,6 +1350,24 @@ async function openWatchPage() {
   const scripts = manifest.content_scripts.find(({ js }) => js.includes('content/content.js')).js;
   assert.ok(scripts.indexOf('shared/texts-vi.js') < scripts.indexOf('shared/language.js'), 'the texts load first');
   assert.ok(scripts.indexOf('shared/language.js') < scripts.indexOf('shared/word-stress.js'), 'the language loads before what uses it');
+}
+
+// An update while a video is open: the old copy must stop quietly, and for good
+{
+  const page = await openWatchPage();
+  page.wait(1500);
+  const overlays = () => page.player.children.filter(({ id }) => id === 'dsl-overlay-host').length;
+  assert.equal(overlays(), 1);
+  const [reportError] = page.listeners.error;
+  page.updateExtension();
+  assert.doesNotThrow(() => reportError({ error: new Error('of YouTube'), message: '' }), 'reporting an error must not fail itself');
+  page.wait(1500);
+  assert.equal(overlays(), 0, 'the overlay goes away');
+  assert.deepEqual(Object.values(page.listeners).flat(), [], 'nothing on the page listens any more');
+  page.finishNavigation();
+  page.wait(3000);
+  await page.settle();
+  assert.equal(overlays(), 0, 'it does not come back with the next video');
 }
 
 // The guide: complete in both languages, with its clips, and opened once

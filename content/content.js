@@ -28,6 +28,10 @@
   const IS_PHONE_SITE = location.hostname === 'm.youtube.com';
   const landscapeQuery = window.matchMedia('(orientation: landscape)');
   const SVG_NS = 'http://www.w3.org/2000/svg';
+  /** Read now: after an update this page keeps the old copy of the extension, which may not even ask for it. */
+  const EXTENSION_URL = chrome.runtime.getURL('');
+  /** Ends every listener on the page when this copy stops. */
+  const pageListeners = new AbortController();
   const ENTER_FILL_ICON_PATH = 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5';
   const EXIT_FILL_ICON_PATH = 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5';
   const SPEECH_LANGS = {
@@ -1306,8 +1310,24 @@
     return document.title.replace(/\s*-\s*YouTube$/, '').trim();
   }
 
+  /** False after an update or removal of the extension, until the page is loaded again. */
+  function isExtensionAlive() {
+    return Boolean(chrome.runtime?.id);
+  }
+
   function teardownDeadContext() {
+    if (pageListeners.signal.aborted) return;
+    pageListeners.abort();
+    // Never leave the video paused or muted
+    closeWordPopover();
+    stopSpeakerClip({ shouldPause: false });
     disconnectObservers();
+    for (const timer of [state.aiRetryTimer, state.noticeRetryTimer, state.persistCacheTimer, state.wordClickTimer]) {
+      clearTimeout(timer);
+    }
+    state.prefetchGeneration++;
+    state.playerToggleBtn?.remove();
+    state.playerToggleBtn = null;
     if (state.attachPollTimer) {
       clearInterval(state.attachPollTimer);
       state.attachPollTimer = null;
@@ -1348,12 +1368,16 @@
   /** YouTube's own errors arrive here too, and are not ours to report. */
   function logOwnError(error, message) {
     const stack = String(error?.stack || '');
-    if (stack.includes(chrome.runtime?.getURL?.('') || 'no extension')) {
+    if (isExtensionAlive() && stack.includes(EXTENSION_URL)) {
       logEvent('error', 'crash', error?.message || message, { stack: stack.slice(0, 1200) });
     }
   }
-  window.addEventListener('error', (event) => logOwnError(event.error, event.message));
-  window.addEventListener('unhandledrejection', (event) => logOwnError(event.reason, 'Unhandled rejection'));
+  window.addEventListener('error', (event) => logOwnError(event.error, event.message), {
+    signal: pageListeners.signal
+  });
+  window.addEventListener('unhandledrejection', (event) => logOwnError(event.reason, 'Unhandled rejection'), {
+    signal: pageListeners.signal
+  });
 
   async function loadInitialState() {
     try {
@@ -2052,7 +2076,7 @@
       const reach = Math.min(Math.abs(index - drag.start), MAX_GROUP_WORDS - 1);
       drag.group = index < drag.start ? { first: drag.start - reach, last: drag.start } : { first: drag.start, last: drag.start + reach };
       markPickedWords(drag.group.first, drag.group.last);
-    }, true);
+    }, { capture: true, signal: pageListeners.signal });
     window.addEventListener('pointerup', () => {
       const group = state.wordDrag?.lineText === state.currentSourceText ? state.wordDrag?.group : null;
       state.wordDrag = null;
@@ -2060,11 +2084,11 @@
       // Browsers can send a click right after the drag
       state.wordDraggedAt = Date.now();
       lookUpGroup(group.first, group.last);
-    }, true);
+    }, { capture: true, signal: pageListeners.signal });
     window.addEventListener('pointercancel', () => {
       if (state.wordDrag?.group) markPickedWords();
       state.wordDrag = null;
-    }, true);
+    }, { capture: true, signal: pageListeners.signal });
   }
 
   function syncControlsVisibility() {
@@ -3998,6 +4022,7 @@
   }
 
   function findAndAttachPlayer() {
+    if (pageListeners.signal.aborted) return;
     const playerEl =
       document.querySelector('#movie_player.html5-video-player') ||
       document.querySelector('#movie_player') ||
@@ -4012,7 +4037,7 @@
   document.addEventListener('click', () => {
     if (state.popoverOpen) closeWordPopover();
     state.helpEl?.classList.remove('is-open');
-  });
+  }, { signal: pageListeners.signal });
 
   function formatPlaybackRate(rate) {
     return `${Number(Number(rate).toFixed(2))}×`;
@@ -4428,7 +4453,7 @@
       else if (key === 'd') jumpToSentence(1);
       else toggleLoopLine();
     }
-  });
+  }, { signal: pageListeners.signal });
 
   // Receive full subtitle tracks passively captured by page-bridge.js (MAIN world)
   window.addEventListener('message', (event) => {
@@ -4439,7 +4464,7 @@
     } else if (data?.source === 'DSL_PAGE_BRIDGE' && data?.type === 'TIMEDTEXT_REFUSED') {
       handleRefusedTimedText(data.url, data.status);
     }
-  });
+  }, { signal: pageListeners.signal });
 
   // React to settings or vocabulary changes from Popup in real time
   chrome.storage.onChanged.addListener((changes, areaName) => {
@@ -4544,7 +4569,7 @@
     // Otherwise the last line stays until this video has one of its own
     scheduleRender();
     setTimeout(findAndAttachPlayer, 300);
-  });
+  }, { signal: pageListeners.signal });
 
   async function init() {
     await loadInitialState();
@@ -4565,11 +4590,15 @@
       landscapeQuery.addEventListener('change', () => {
         state.phoneFillOverride = null;
         applyPhoneLayout();
-      });
+      }, { signal: pageListeners.signal });
     }
 
     // Lightweight periodic check only when player or caption container isn't attached yet
     state.attachPollTimer = setInterval(() => {
+      if (!isExtensionAlive()) {
+        teardownDeadContext();
+        return;
+      }
       // Also catches mobile-site navigation (into and out of /watch)
       applyPhoneLayout();
       if (!state.playerEl || !state.playerEl.isConnected) {
