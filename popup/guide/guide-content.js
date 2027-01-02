@@ -269,8 +269,8 @@
           id: 'word-list',
           title: { en: 'Find your saved words', vi: 'Xem lại từ đã lưu' },
           steps: {
-            en: ['Open **Words** in the popup. Each word keeps the sentence and the video it came from.', 'Click the time under a word to go back to that moment in the video.', 'Use the search box, or show only **Learning** or **Mastered**.'],
-            vi: ['Mở **Words** trong tiện ích. Mỗi từ được lưu cùng câu và video của nó.', 'Bấm vào thời gian dưới từ để quay lại đúng đoạn video đó.', 'Dùng ô tìm kiếm, hoặc chỉ hiện **Learning** (đang học) hay **Mastered** (đã thuộc).']
+            en: ['Open **Words** in the popup. Each word keeps the sentence and the video it came from.', 'Click the time under a word to go back to that moment in the video.', 'Use the search box, or show only **Learning** or **Mastered**.', 'Press **More about this word** to see which part to say louder, other meanings, how it is used in your sentence, and **Explain grammar**.'],
+            vi: ['Mở **Words** trong tiện ích. Mỗi từ được lưu cùng câu và video của nó.', 'Bấm vào thời gian dưới từ để quay lại đúng đoạn video đó.', 'Dùng ô tìm kiếm, hoặc chỉ hiện **Learning** hay **Mastered**.', 'Bấm **More about this word** để xem phần cần đọc to, các nghĩa khác, cách dùng trong câu và **Explain grammar**.']
           },
           clip: { name: 'word-list', shape: 'tall' }
         },
@@ -420,6 +420,14 @@
             vi: ['Mở **Settings**, rồi **Account & sync**.', 'Nhập địa chỉ máy chủ rồi bấm **Connect**. Hãy hỏi người quản lý máy chủ để biết địa chỉ.', 'Lần đầu bấm **Register**, đã có tài khoản thì bấm **Sign In**.', 'Từ vựng và phụ đề của bạn giờ có cả trên trang web Watchword, điện thoại và TV.']
           },
           note: { en: 'You don’t need an account to watch, look up words, review or write.', vi: 'Bạn không cần tài khoản để xem video, tra từ, ôn tập hay viết.' }
+        },
+        {
+          id: 'language',
+          title: { en: 'English or Vietnamese', vi: 'Tiếng Việt hoặc tiếng Anh' },
+          steps: {
+            en: ['Open **Settings** and choose a language under **Menus and messages**.', 'The popup, the controls on YouTube and this guide change at once.'],
+            vi: ['Mở **Settings** rồi chọn ngôn ngữ ở mục **Menus and messages**.', 'Tiện ích, các nút trên YouTube và hướng dẫn này sẽ đổi ngay.']
+          }
         },
         {
           id: 'update',

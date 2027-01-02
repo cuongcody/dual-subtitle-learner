@@ -216,7 +216,8 @@ body {
   color: var(--text-muted);
   font: inherit;
   font-weight: 600;
-  padding: 10px 12px;
+  padding: 10px 6px;
+  white-space: nowrap;
   cursor: pointer;
   border-bottom: 2px solid transparent;
   display: inline-flex;
